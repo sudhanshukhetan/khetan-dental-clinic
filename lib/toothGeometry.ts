@@ -479,6 +479,9 @@ type TextureBundle = {
   enamelStainMap: THREE.CanvasTexture;
   enamelDeadMap: THREE.CanvasTexture;
   dentinMap: THREE.CanvasTexture;
+  dentinCutMap: THREE.CanvasTexture;
+  boneMap: THREE.CanvasTexture;
+  boneBump: THREE.CanvasTexture;
   gumMap: THREE.CanvasTexture;
   gumBump: THREE.CanvasTexture;
 };
@@ -615,12 +618,55 @@ export function getDentalTextures(): TextureBundle | null {
   gumBump.wrapT = THREE.RepeatWrapping;
   gumBump.repeat.set(6, 2);
 
+  // 8. Dentin cutaway map with fine radial dentinal tubule striations
+  const [dcc, dcctx] = makeCanvas(256, 256);
+  const dcg = dcctx.createRadialGradient(128, 128, 12, 128, 128, 150);
+  dcg.addColorStop(0, "#E7CD8B");
+  dcg.addColorStop(0.55, "#DFBF75");
+  dcg.addColorStop(1, "#CCA556");
+  dcctx.fillStyle = dcg;
+  dcctx.fillRect(0, 0, 256, 256);
+  for (let a = 0; a < 180; a++) {
+    const ang = (a / 180) * Math.PI * 2;
+    dcctx.strokeStyle = a % 2 === 0 ? "rgba(170,125,45,0.14)" : "rgba(255,244,210,0.16)";
+    dcctx.lineWidth = 1;
+    dcctx.beginPath();
+    dcctx.moveTo(128 + Math.cos(ang) * 18, 128 + Math.sin(ang) * 18);
+    dcctx.lineTo(128 + Math.cos(ang) * 140, 128 + Math.sin(ang) * 140);
+    dcctx.stroke();
+  }
+
+  // 9. Trabecular (spongy) alveolar bone color & porous bump map
+  const [bc, bctx] = makeCanvas(256, 256);
+  bctx.fillStyle = "#EADCC3";
+  bctx.fillRect(0, 0, 256, 256);
+  const [bbc, bbctx] = makeCanvas(256, 256);
+  bbctx.fillStyle = "#A0A0A0";
+  bbctx.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 420; i++) {
+    const x = (i * 67 + (i % 7) * 19) % 256;
+    const y = (i * 113 + (i % 5) * 23) % 256;
+    const r = 2 + (i % 6);
+    bctx.fillStyle = i % 3 === 0 ? "rgba(182,135,98,0.34)" : "rgba(205,168,132,0.28)";
+    bctx.beginPath();
+    bctx.arc(x, y, r, 0, Math.PI * 2);
+    bctx.fill();
+
+    bbctx.fillStyle = "rgba(45,45,45,0.75)";
+    bbctx.beginPath();
+    bbctx.arc(x, y, r, 0, Math.PI * 2);
+    bbctx.fill();
+  }
+
   cachedTextures = {
     enamelMap: finalize(ec, true),
     enamelBump: finalize(ebc, false),
     enamelStainMap: finalize(sc, true),
     enamelDeadMap: finalize(dc, true),
     dentinMap: finalize(rtc, true),
+    dentinCutMap: finalize(dcc, true),
+    boneMap: finalize(bc, true),
+    boneBump: finalize(bbc, false),
     gumMap,
     gumBump,
   };

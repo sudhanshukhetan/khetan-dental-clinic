@@ -1,0 +1,607 @@
+"use client";
+
+import { Html } from "@react-three/drei";
+import * as THREE from "three";
+import React, { useEffect, useMemo, useState } from "react";
+import { TOOTH_DIM, getDentalTextures, getRootSpecs, type RootSpec } from "@/lib/toothGeometry";
+
+type LayerInfo = {
+  id: string;
+  label: string;
+  pos: [number, number, number];
+  desc: string;
+  color: string;
+};
+
+const LAYER_INFO: Record<string, { title: string; desc: string }> = {
+  enamel: {
+    title: "Enamel",
+    desc: "Hardest tissue in the human body (96% mineral). Shields the crown from chewing forces and acid, with no nerves inside.",
+  },
+  dentin: {
+    title: "Dentin",
+    desc: "Living, yellowish-ivory bone-like layer beneath enamel containing microscopic tubules that transmit hot, cold, and sweet sensitivity.",
+  },
+  pulp: {
+    title: "Pulp Chamber & Root Canals",
+    desc: "The soft living core inside the tooth housing blood vessels, connective tissue, and sensory nerves.",
+  },
+  vessels: {
+    title: "Arteries, Veins & Nerves",
+    desc: "Enter through the apical foramen at the root tip to nourish the tooth and carry pain/temperature signals.",
+  },
+  cementum: {
+    title: "Cementum",
+    desc: "Thin bone-like layer covering the root surface that anchors periodontal ligament fibers to hold the tooth in its socket.",
+  },
+  gingiva: {
+    title: "Gingiva (Gum)",
+    desc: "Protective soft tissue collar sealing around the neck of the tooth (CEJ) to block bacteria from reaching the bone.",
+  },
+  pdl: {
+    title: "Periodontal Ligament",
+    desc: "Microscopic shock-absorbing fibers suspending the root inside the alveolar bone socket.",
+  },
+  bone: {
+    title: "Alveolar Bone",
+    desc: "Spongy trabecular jawbone surrounded by dense cortical bone that supports the tooth roots.",
+  },
+  apex: {
+    title: "Apical Foramen",
+    desc: "Tiny opening at the root tip where blood vessels and nerves enter and exit the tooth.",
+  },
+};
+
+/** Builds a smooth 2D Shape rotated/extruded cleanly into a half-cutaway 3D layer. */
+function makeHalfLathe(
+  pts: [number, number][],
+  segments = 48
+): THREE.BufferGeometry {
+  const vectors = pts.map(([r, y]) => new THREE.Vector2(Math.max(0.001, r), y));
+  // Back half: phi from Math.PI to 2*Math.PI (so the open cutaway faces +Z toward the camera!)
+  const geo = new THREE.LatheGeometry(vectors, segments, Math.PI, Math.PI);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/** Builds a flat cutaway cap Shape on the z = 0 plane facing +Z. */
+function makeCutFace(pts: [number, number][]): THREE.BufferGeometry {
+  const shape = new THREE.Shape();
+  shape.moveTo(pts[0][0], pts[0][1]);
+  for (let i = 1; i < pts.length; i++) {
+    shape.lineTo(pts[i][0], pts[i][1]);
+  }
+  shape.closePath();
+  const geo = new THREE.ShapeGeometry(shape, 32);
+  return geo;
+}
+
+function makeTube(pts: [number, number, number][], radius: number): THREE.BufferGeometry {
+  const curve = new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(...p)));
+  return new THREE.TubeGeometry(curve, 28, radius, 10, false);
+}
+
+export default function AnatomyCutaway({
+  fdi,
+  issue,
+  showSocket,
+  showLabels,
+}: {
+  fdi: number;
+  issue: string | null;
+  showSocket: boolean;
+  showLabels: boolean;
+}) {
+  const k = fdi % 10;
+  const up = fdi < 30;
+  const d = TOOTH_DIM[k];
+  const tex = useMemo(() => getDentalTextures(), []);
+  const [activePin, setActivePin] = useState<string | null>(null);
+
+  const isMolar = k >= 6;
+  const isPremolar = k === 4 || k === 5;
+  const crownW = isMolar ? 1.12 : isPremolar ? 0.88 : 0.72;
+  const crownH = isMolar ? 1.02 : isPremolar ? 1.05 : 1.18;
+  const worn = issue === "wear";
+  const topH = worn ? crownH * 0.76 : crownH;
+  const rootLen = d.rl * 0.92;
+  const multiRoot = isMolar || (k === 4 && up);
+  const rootSpread = multiRoot ? (isMolar ? 0.42 : 0.28) : 0;
+
+  // 1. Sculpted Enamel Cap (outer shell + cut face)
+  const { enamelGeo, enamelCutGeo, dentinGeo, dentinCutGeo, pulpCutGeo, boneGeo, boneCutGeo, gumGeo, gumCutGeo } =
+    useMemo(() => {
+      // Enamel outer silhouette (right side r >= 0, mirrored smoothly via Lathe + Shape)
+      const cuspDip = isMolar || isPremolar ? (worn ? 0.02 : 0.16) : 0;
+      const enamelOuter: [number, number][] = [
+        [crownW * 0.76, 0.0],
+        [crownW * 0.96, topH * 0.34],
+        [crownW * 1.0, topH * 0.68],
+        [crownW * (isMolar ? 0.86 : isPremolar ? 0.74 : 0.36), topH * 0.96],
+        [crownW * 0.32, topH - cuspDip * 0.75],
+        [0.01, topH - cuspDip],
+      ];
+
+      // Dentin outer silhouette (slightly inside enamel in crown, continues down root)
+      const dentinOuter: [number, number][] = [
+        [0.01, topH * 0.74 - cuspDip * 0.5],
+        [crownW * 0.54, topH * 0.72],
+        [crownW * 0.78, topH * 0.4],
+        [crownW * 0.72, 0.02],
+        [crownW * 0.64, -rootLen * 0.35],
+        [crownW * 0.44, -rootLen * 0.75],
+        [0.14, -rootLen],
+        [0.01, -rootLen - 0.04],
+      ];
+
+      // Full symmetric 2D cutaway shapes for crisp cross-section faces on z = 0
+      const enamelFacePts: [number, number][] = [
+        [-crownW * 0.76, 0],
+        [-crownW * 0.96, topH * 0.34],
+        [-crownW * 1.0, topH * 0.68],
+        [-crownW * (isMolar ? 0.86 : isPremolar ? 0.74 : 0.36), topH * 0.96],
+        [-crownW * 0.32, topH - cuspDip * 0.75],
+        [0, topH - cuspDip],
+        [crownW * 0.32, topH - cuspDip * 0.75],
+        [crownW * (isMolar ? 0.86 : isPremolar ? 0.74 : 0.36), topH * 0.96],
+        [crownW * 1.0, topH * 0.68],
+        [crownW * 0.96, topH * 0.34],
+        [crownW * 0.76, 0],
+        [crownW * 0.72, 0.02],
+        [crownW * 0.78, topH * 0.4],
+        [crownW * 0.54, topH * 0.72],
+        [0, topH * 0.74 - cuspDip * 0.5],
+        [-crownW * 0.54, topH * 0.72],
+        [-crownW * 0.78, topH * 0.4],
+        [-crownW * 0.72, 0.02],
+      ];
+
+      const dentinFacePts: [number, number][] = multiRoot
+        ? [
+            [-crownW * 0.72, 0.02],
+            [-crownW * 0.78, topH * 0.4],
+            [-crownW * 0.54, topH * 0.72],
+            [0, topH * 0.74 - cuspDip * 0.5],
+            [crownW * 0.54, topH * 0.72],
+            [crownW * 0.78, topH * 0.4],
+            [crownW * 0.72, 0.02],
+            // Right root
+            [crownW * 0.68, -rootLen * 0.32],
+            [rootSpread + 0.24, -rootLen * 0.75],
+            [rootSpread + 0.08, -rootLen],
+            [rootSpread - 0.14, -rootLen * 0.72],
+            [0.08, -rootLen * 0.28],
+            [-0.08, -rootLen * 0.28],
+            // Left root
+            [-rootSpread + 0.14, -rootLen * 0.72],
+            [-rootSpread - 0.08, -rootLen],
+            [-rootSpread - 0.24, -rootLen * 0.75],
+            [-crownW * 0.68, -rootLen * 0.32],
+          ]
+        : [
+            [-crownW * 0.72, 0.02],
+            [-crownW * 0.78, topH * 0.4],
+            [-crownW * 0.54, topH * 0.72],
+            [0, topH * 0.74 - cuspDip * 0.5],
+            [crownW * 0.54, topH * 0.72],
+            [crownW * 0.78, topH * 0.4],
+            [crownW * 0.72, 0.02],
+            [crownW * 0.62, -rootLen * 0.38],
+            [crownW * 0.4, -rootLen * 0.78],
+            [0.11, -rootLen],
+            [-0.11, -rootLen],
+            [-crownW * 0.4, -rootLen * 0.78],
+            [-crownW * 0.62, -rootLen * 0.38],
+          ];
+
+      const pulpFacePts: [number, number][] = multiRoot
+        ? [
+            [-crownW * 0.28, topH * 0.44],
+            [-0.18, topH * 0.52],
+            [0, topH * 0.46],
+            [0.18, topH * 0.52],
+            [crownW * 0.28, topH * 0.44],
+            [crownW * 0.22, 0.04],
+            [rootSpread + 0.05, -rootLen * 0.96],
+            [rootSpread - 0.04, -rootLen * 0.96],
+            [0.05, -rootLen * 0.14],
+            [-0.05, -rootLen * 0.14],
+            [-rootSpread + 0.04, -rootLen * 0.96],
+            [-rootSpread - 0.05, -rootLen * 0.96],
+            [-crownW * 0.22, 0.04],
+          ]
+        : [
+            [-crownW * 0.22, topH * 0.42],
+            [0, topH * 0.54],
+            [crownW * 0.22, topH * 0.42],
+            [crownW * 0.16, 0.02],
+            [0.045, -rootLen * 0.96],
+            [-0.045, -rootLen * 0.96],
+            [-crownW * 0.16, 0.02],
+          ];
+
+      // Alveolar Bone socket cutaway
+      const boneYTop = issue === "gum" ? -0.34 : -0.14;
+      const boneW = crownW * 1.65;
+      const boneBot = -rootLen - 0.55;
+
+      const boneLathePts: [number, number][] = [
+        [crownW * 0.72, boneYTop],
+        [boneW, boneYTop - 0.08],
+        [boneW * 1.04, boneBot + 0.2],
+        [boneW * 0.78, boneBot],
+        [0.01, boneBot],
+      ];
+
+      const boneFacePts: [number, number][] = [
+        [-boneW, boneYTop - 0.08],
+        [-crownW * 0.72, boneYTop],
+        [-crownW * 0.65, -rootLen * 0.35],
+        [-0.14, -rootLen - 0.08],
+        [0.14, -rootLen - 0.08],
+        [crownW * 0.65, -rootLen * 0.35],
+        [crownW * 0.72, boneYTop],
+        [boneW, boneYTop - 0.08],
+        [boneW * 1.04, boneBot + 0.2],
+        [boneW * 0.78, boneBot],
+        [-boneW * 0.78, boneBot],
+        [-boneW * 1.04, boneBot + 0.2],
+      ];
+
+      // Gingiva (Gum) cuff
+      const gumTop = issue === "gum" ? -0.05 : 0.14;
+      const gumBot = boneYTop - 0.06;
+      const gumLathePts: [number, number][] = [
+        [crownW * 0.76, gumTop],
+        [crownW * 1.15, gumTop - 0.06],
+        [boneW * 1.04, gumBot],
+        [crownW * 0.72, boneYTop],
+      ];
+      const gumFacePts: [number, number][] = [
+        [-boneW * 1.04, gumBot],
+        [-crownW * 1.15, gumTop - 0.06],
+        [-crownW * 0.76, gumTop],
+        [-crownW * 0.72, boneYTop],
+        [-boneW, boneYTop - 0.08],
+        [boneW, boneYTop - 0.08],
+        [crownW * 0.72, boneYTop],
+        [crownW * 0.76, gumTop],
+        [crownW * 1.15, gumTop - 0.06],
+        [boneW * 1.04, gumBot],
+      ];
+
+      return {
+        enamelGeo: makeHalfLathe(enamelOuter),
+        enamelCutGeo: makeCutFace(enamelFacePts),
+        dentinGeo: makeHalfLathe(dentinOuter),
+        dentinCutGeo: makeCutFace(dentinFacePts),
+        pulpCutGeo: makeCutFace(pulpFacePts),
+        boneGeo: makeHalfLathe(boneLathePts),
+        boneCutGeo: makeCutFace(boneFacePts),
+        gumGeo: makeHalfLathe(gumLathePts),
+        gumCutGeo: makeCutFace(gumFacePts),
+      };
+    }, [crownW, topH, rootLen, isMolar, isPremolar, worn, multiRoot, rootSpread, issue]);
+
+  // 2. Neurovascular Bundle (Arteries, Veins & Nerves)
+  const vessels = useMemo(() => {
+    const r = multiRoot ? rootSpread : 0;
+    const arteryMain = makeTube(
+      [
+        [-0.1, -rootLen - 0.42, 0.015],
+        [-r - 0.02, -rootLen * 0.85, 0.02],
+        [-r * 0.4, -rootLen * 0.35, 0.02],
+        [-0.06, 0.05, 0.02],
+        [-0.14, topH * 0.42, 0.02],
+      ],
+      0.026
+    );
+    const veinMain = makeTube(
+      [
+        [0.08, -rootLen - 0.42, 0.02],
+        [r + 0.02, -rootLen * 0.85, 0.022],
+        [r * 0.35, -rootLen * 0.35, 0.022],
+        [0.05, 0.05, 0.022],
+        [0.14, topH * 0.42, 0.022],
+      ],
+      0.025
+    );
+    const nerveMain = makeTube(
+      [
+        [0.0, -rootLen - 0.44, 0.028],
+        [0.0, -rootLen * 0.72, 0.028],
+        [0.0, -rootLen * 0.2, 0.028],
+        [0.0, topH * 0.24, 0.028],
+        [0.0, topH * 0.46, 0.028],
+      ],
+      0.022
+    );
+    const branchRight = multiRoot
+      ? makeTube(
+          [
+            [r, -rootLen * 0.92, 0.018],
+            [r * 0.55, -rootLen * 0.45, 0.018],
+            [0.08, 0.06, 0.018],
+          ],
+          0.018
+        )
+      : null;
+
+    return { arteryMain, veinMain, nerveMain, branchRight };
+  }, [multiRoot, rootSpread, rootLen, topH]);
+
+  // Dispose geometries on unmount/change
+  useEffect(() => {
+    return () => {
+      enamelGeo.dispose();
+      enamelCutGeo.dispose();
+      dentinGeo.dispose();
+      dentinCutGeo.dispose();
+      pulpCutGeo.dispose();
+      boneGeo.dispose();
+      boneCutGeo.dispose();
+      gumGeo.dispose();
+      gumCutGeo.dispose();
+      vessels.arteryMain.dispose();
+      vessels.veinMain.dispose();
+      vessels.nerveMain.dispose();
+      vessels.branchRight?.dispose();
+    };
+  }, [
+    enamelGeo,
+    enamelCutGeo,
+    dentinGeo,
+    dentinCutGeo,
+    pulpCutGeo,
+    boneGeo,
+    boneCutGeo,
+    gumGeo,
+    gumCutGeo,
+    vessels,
+  ]);
+
+  const pins: LayerInfo[] = [
+    { id: "enamel", label: "Enamel", pos: [crownW * 0.78, topH * 0.76, 0.08], desc: LAYER_INFO.enamel.desc, color: "#FAF7F0" },
+    { id: "dentin", label: "Dentin", pos: [-crownW * 0.52, topH * 0.42, 0.08], desc: LAYER_INFO.dentin.desc, color: "#DFBF75" },
+    { id: "pulp", label: "Pulp", pos: [0.02, topH * 0.25, 0.1], desc: LAYER_INFO.pulp.desc, color: "#C84B55" },
+    { id: "vessels", label: "Nerves & Vessels", pos: [0.05, -rootLen * 0.48, 0.1], desc: LAYER_INFO.vessels.desc, color: "#EAB308" },
+    { id: "cementum", label: "Cementum", pos: [crownW * 0.65, -rootLen * 0.26, 0.08], desc: LAYER_INFO.cementum.desc, color: "#E5D3AC" },
+    ...(showSocket
+      ? [
+          { id: "gingiva", label: "Gingiva (Gum)", pos: [-crownW * 1.05, 0.02, 0.08] as [number, number, number], desc: LAYER_INFO.gingiva.desc, color: "#E5838E" },
+          { id: "bone", label: "Alveolar Bone", pos: [crownW * 1.25, -rootLen * 0.65, 0.08] as [number, number, number], desc: LAYER_INFO.bone.desc, color: "#EADCC3" },
+          { id: "apex", label: "Apical Foramen", pos: [0, -rootLen - 0.06, 0.1] as [number, number, number], desc: LAYER_INFO.apex.desc, color: "#D62828" },
+        ]
+      : []),
+  ];
+
+  const pulpInflamed = issue === "pulp";
+  const gumInflamed = issue === "gum";
+
+  return (
+    <group scale={2.35} position={[0, 0.4, 0]}>
+      {/* 1. Alveolar Bone Socket (Optional) */}
+      {showSocket && (
+        <group>
+          <mesh geometry={boneGeo} receiveShadow>
+            <meshStandardMaterial
+              color="#EADCC3"
+              map={tex?.boneMap ?? null}
+              bumpMap={tex?.boneBump ?? null}
+              bumpScale={0.04}
+              roughness={0.85}
+              side={THREE.DoubleSide}
+            />
+          </mesh>
+          <mesh geometry={boneCutGeo} position={[0, 0, 0.002]}>
+            <meshStandardMaterial
+              color="#E7D4B5"
+              map={tex?.boneMap ?? null}
+              bumpMap={tex?.boneBump ?? null}
+              bumpScale={0.045}
+              roughness={0.88}
+            />
+          </mesh>
+          {/* Gingiva (Gum) collar */}
+          <mesh geometry={gumGeo}>
+            <meshPhysicalMaterial
+              color={gumInflamed ? "#C72B31" : "#E5838E"}
+              map={tex?.gumMap ?? null}
+              bumpMap={tex?.gumBump ?? null}
+              bumpScale={0.028}
+              roughness={gumInflamed ? 0.3 : 0.42}
+              clearcoat={0.5}
+              side={THREE.DoubleSide}
+            />
+          </mesh>
+          <mesh geometry={gumCutGeo} position={[0, 0, 0.004]}>
+            <meshStandardMaterial
+              color={gumInflamed ? "#B8252A" : "#D66E7A"}
+              roughness={0.5}
+            />
+          </mesh>
+        </group>
+      )}
+
+      {/* 2. Cementum / Root outer wall + Dentin Core */}
+      <mesh geometry={dentinGeo} castShadow>
+        <meshStandardMaterial
+          color="#DFC487"
+          map={tex?.dentinMap ?? null}
+          roughness={0.62}
+          side={THREE.DoubleSide}
+        />
+      </mesh>
+      <mesh geometry={dentinCutGeo} position={[0, 0, 0.006]}>
+        <meshStandardMaterial
+          color="#FFFFFF"
+          map={tex?.dentinCutMap ?? null}
+          roughness={0.52}
+        />
+      </mesh>
+
+      {/* 3. Enamel Outer Crown + Glossy Cut Edge */}
+      <mesh geometry={enamelGeo} castShadow>
+        <meshPhysicalMaterial
+          color={issue === "disc" ? "#FFFFFF" : "#FFFDF8"}
+          map={issue === "disc" ? tex?.enamelStainMap ?? null : tex?.enamelMap ?? null}
+          bumpMap={tex?.enamelBump ?? null}
+          bumpScale={0.012}
+          roughness={0.14}
+          clearcoat={1}
+          clearcoatRoughness={0.1}
+          reflectivity={0.95}
+          side={THREE.DoubleSide}
+        />
+      </mesh>
+      <mesh geometry={enamelCutGeo} position={[0, 0, 0.008]}>
+        <meshPhysicalMaterial
+          color={issue === "disc" ? "#C5A052" : "#F5F2EA"}
+          roughness={0.18}
+          clearcoat={0.9}
+        />
+      </mesh>
+
+      {/* 4. Pulp Cavity (Hollow Dark Crimson Interior) */}
+      <mesh geometry={pulpCutGeo} position={[0, 0, 0.011]}>
+        <meshStandardMaterial
+          color={pulpInflamed ? "#D92626" : "#8F2D38"}
+          emissive={pulpInflamed ? "#FF3B30" : "#3B0D14"}
+          emissiveIntensity={pulpInflamed ? 0.85 : 0.2}
+          roughness={0.45}
+        />
+      </mesh>
+
+      {/* 5. Arteries (Red), Veins (Blue) & Nerves (Yellow) */}
+      <mesh geometry={vessels.arteryMain}>
+        <meshStandardMaterial
+          color="#E11D48"
+          emissive={pulpInflamed ? "#FF2E55" : "#4C0519"}
+          emissiveIntensity={pulpInflamed ? 0.7 : 0.2}
+          roughness={0.35}
+        />
+      </mesh>
+      <mesh geometry={vessels.veinMain}>
+        <meshStandardMaterial color="#2563EB" roughness={0.35} />
+      </mesh>
+      <mesh geometry={vessels.nerveMain}>
+        <meshStandardMaterial
+          color="#FACC15"
+          emissive={pulpInflamed ? "#F59E0B" : "#713F12"}
+          emissiveIntensity={pulpInflamed ? 0.65 : 0.15}
+          roughness={0.35}
+        />
+      </mesh>
+      {vessels.branchRight && (
+        <mesh geometry={vessels.branchRight}>
+          <meshStandardMaterial color="#E11D48" roughness={0.35} />
+        </mesh>
+      )}
+
+      {/* 6. Cross-Section Condition Overlays */}
+      {issue === "decay" && (
+        <group position={[crownW * 0.26, topH * 0.84, 0.02]}>
+          {/* Deep brown carious lesion penetrating Enamel into Dentin! */}
+          <mesh scale={[0.24, 0.34, 0.06]}>
+            <sphereGeometry args={[1, 20, 14]} />
+            <meshStandardMaterial color="#2B1609" roughness={0.9} />
+          </mesh>
+          <mesh position={[0, -0.14, 0.005]} scale={[0.16, 0.22, 0.06]}>
+            <sphereGeometry args={[1, 16, 12]} />
+            <meshStandardMaterial color="#593114" roughness={0.85} />
+          </mesh>
+        </group>
+      )}
+
+      {issue === "abscess" && (
+        <group position={[multiRoot ? rootSpread : 0, -rootLen - 0.06, 0.02]}>
+          <mesh scale={[0.28, 0.25, 0.16]}>
+            <sphereGeometry args={[1, 20, 16]} />
+            <meshStandardMaterial
+              color="#F0CA4D"
+              emissive="#D9A021"
+              emissiveIntensity={0.45}
+              roughness={0.35}
+            />
+          </mesh>
+          <mesh scale={[0.38, 0.34, 0.12]}>
+            <sphereGeometry args={[1, 20, 16]} />
+            <meshStandardMaterial color="#DC2626" transparent opacity={0.35} />
+          </mesh>
+        </group>
+      )}
+
+      {issue === "cyst" && (
+        <mesh position={[multiRoot ? rootSpread : 0, -rootLen - 0.04, 0.02]} scale={[0.42, 0.36, 0.2]}>
+          <sphereGeometry args={[1, 22, 16]} />
+          <meshPhysicalMaterial
+            color="#60A5FA"
+            roughness={0.18}
+            clearcoat={0.9}
+            transparent
+            opacity={0.55}
+          />
+        </mesh>
+      )}
+
+      {issue === "abras" && (
+        <mesh position={[crownW * 0.72, 0.04, 0.02]} rotation={[0, 0, Math.PI / 4]}>
+          <boxGeometry args={[0.14, 0.14, 0.06]} />
+          <meshStandardMaterial color="#8A5E22" roughness={0.8} />
+        </mesh>
+      )}
+
+      {issue === "gum" && (
+        <mesh position={[-crownW * 0.8, 0.02, 0.02]}>
+          <boxGeometry args={[0.12, 0.18, 0.06]} />
+          <meshStandardMaterial color="#C8AE62" roughness={0.9} />
+        </mesh>
+      )}
+
+      {(issue === "crack" || issue === "trauma") && (
+        <group position={[0.12, topH * 0.6, 0.02]}>
+          <mesh rotation={[0, 0, 0.22]}>
+            <boxGeometry args={[0.024, topH * 0.62, 0.02]} />
+            <meshStandardMaterial color="#1F1209" roughness={0.9} />
+          </mesh>
+        </group>
+      )}
+
+      {/* 7. Interactive Anatomical Pins */}
+      {showLabels &&
+        pins.map((p) => {
+          const isOpen = activePin === p.id;
+          return (
+            <Html key={p.id} position={p.pos} center distanceFactor={10} zIndexRange={[20, 0]}>
+              <div className="relative flex flex-col items-center">
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setActivePin(isOpen ? null : p.id);
+                  }}
+                  className={`whitespace-nowrap rounded-full px-2 py-0.5 text-[10px] font-semibold shadow-sm border transition cursor-pointer ${
+                    isOpen
+                      ? "bg-brass text-white border-brass-dark scale-105"
+                      : "bg-white/95 text-ink border-line hover:border-brass"
+                  }`}
+                >
+                  <span
+                    className="inline-block size-1.5 rounded-full mr-1 align-middle"
+                    style={{ backgroundColor: p.color }}
+                  />
+                  {p.label}
+                </button>
+                {isOpen && (
+                  <div className="mt-1 w-44 rounded-xl border border-line bg-white/95 p-2 text-[10px] leading-snug text-ink shadow-lg backdrop-blur">
+                    <p className="font-semibold text-brass-dark">{LAYER_INFO[p.id]?.title}</p>
+                    <p className="mt-0.5 opacity-85">{p.desc}</p>
+                  </div>
+                )}
+              </div>
+            </Html>
+          );
+        })}
+    </group>
+  );
+}

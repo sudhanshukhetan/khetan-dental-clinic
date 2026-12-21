@@ -5,6 +5,7 @@ import { ContactShadows, Environment, Lightformer, OrbitControls, useGLTF } from
 import * as THREE from "three";
 import React, { Component, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { TYPE, ISS, uni } from "@/lib/teethData";
+import AnatomyCutaway from "@/components/AnatomyCutaway";
 import {
   TOOTH_DIM,
   type ToothDim,
@@ -798,6 +799,9 @@ function CameraRig({
 /* ---------- Main 3D Scene ---------- */
 function Scene({
   mode,
+  inspectStyle,
+  showSocket,
+  showLabels,
   sel,
   issue,
   xray,
@@ -811,6 +815,9 @@ function Scene({
   clearGoal,
 }: {
   mode: "jaw" | "inspect";
+  inspectStyle: "cutaway" | "whole" | "xray";
+  showSocket: boolean;
+  showLabels: boolean;
   sel: number | null;
   issue: string | null;
   xray: boolean;
@@ -888,13 +895,22 @@ function Scene({
 
       <group ref={g} position={[0, 0, 0]}>
         {mode === "inspect" && sel ? (
-          <AnatomicalTooth
-            f={sel}
-            sel
-            issue={issue}
-            xrayEnamel={effectiveXray}
-            isolated
-          />
+          inspectStyle === "cutaway" ? (
+            <AnatomyCutaway
+              fdi={sel}
+              issue={issue}
+              showSocket={showSocket}
+              showLabels={showLabels}
+            />
+          ) : (
+            <AnatomicalTooth
+              f={sel}
+              sel
+              issue={issue}
+              xrayEnamel={inspectStyle === "xray" || effectiveXray}
+              isolated
+            />
+          )
         ) : model ? (
           <Suspense fallback={null}>
             <ModelJaw url={model} sel={sel} issue={issue} onPick={onPick} />
@@ -1030,6 +1046,9 @@ export default function JawViewer() {
   const [sel, setSel] = useState<number | null>(null);
   const [issue, setIssue] = useState<string | null>(null);
   const [mode, setMode] = useState<"jaw" | "inspect">("jaw");
+  const [inspectStyle, setInspectStyle] = useState<"cutaway" | "whole" | "xray">("cutaway");
+  const [showSocket, setShowSocket] = useState(true);
+  const [showLabels, setShowLabels] = useState(true);
   const [xray, setXray] = useState(false);
   const [spinAt, setSpinAt] = useState<number | null>(null);
   const [auto, setAuto] = useState(false);
@@ -1138,21 +1157,65 @@ export default function JawViewer() {
             </button>
           </div>
 
-          <div className="flex items-center gap-2">
-            <button
-              className="pill !py-1.5 !px-3.5 !text-xs"
-              aria-pressed={xray || autoXrayActive}
-              onClick={() => setXray((x) => !x)}
-            >
-              {mode === "inspect" ? "X-Ray Enamel" : "X-Ray Gums"}
-            </button>
-            {sel && mode === "jaw" && (
-              <button
-                className="pill !py-1.5 !px-3.5 !text-xs"
-                onClick={() => focusToothInJaw(sel)}
-              >
-                Focus Tooth {sel}
-              </button>
+          <div className="flex flex-wrap items-center gap-2">
+            {mode === "inspect" ? (
+              <>
+                <div className="inline-flex rounded-full border border-line bg-white p-0.5 shadow-sm">
+                  {(
+                    [
+                      ["cutaway", "Inside Tooth"],
+                      ["whole", "Whole"],
+                      ["xray", "X-Ray"],
+                    ] as const
+                  ).map(([k, lbl]) => (
+                    <button
+                      key={k}
+                      className={`rounded-full px-3 py-1 text-[11px] font-medium transition ${
+                        inspectStyle === k ? "bg-ink text-white" : "text-ink/80 hover:text-ink"
+                      }`}
+                      onClick={() => setInspectStyle(k)}
+                    >
+                      {lbl}
+                    </button>
+                  ))}
+                </div>
+                {inspectStyle === "cutaway" && (
+                  <>
+                    <button
+                      className="pill !py-1 !px-3 !text-[11px] !min-h-[32px]"
+                      aria-pressed={showSocket}
+                      onClick={() => setShowSocket((s) => !s)}
+                    >
+                      Gum &amp; Bone
+                    </button>
+                    <button
+                      className="pill !py-1 !px-3 !text-[11px] !min-h-[32px]"
+                      aria-pressed={showLabels}
+                      onClick={() => setShowLabels((s) => !s)}
+                    >
+                      Labels
+                    </button>
+                  </>
+                )}
+              </>
+            ) : (
+              <>
+                <button
+                  className="pill !py-1.5 !px-3.5 !text-xs"
+                  aria-pressed={xray || autoXrayActive}
+                  onClick={() => setXray((x) => !x)}
+                >
+                  X-Ray Gums
+                </button>
+                {sel && (
+                  <button
+                    className="pill !py-1.5 !px-3.5 !text-xs"
+                    onClick={() => focusToothInJaw(sel)}
+                  >
+                    Focus Tooth {sel}
+                  </button>
+                )}
+              </>
             )}
           </div>
         </div>
@@ -1198,6 +1261,9 @@ export default function JawViewer() {
             >
               <Scene
                 mode={mode}
+                inspectStyle={inspectStyle}
+                showSocket={showSocket}
+                showLabels={showLabels}
                 sel={sel}
                 issue={issue}
                 xray={xray}
