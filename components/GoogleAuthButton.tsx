@@ -51,7 +51,7 @@ export default function GoogleAuthButton({
     });
   }, [onUserChange]);
 
-  async function handleSignIn() {
+  async function handleSignIn(preferRedirect = false) {
     setNotice("");
     if (!IS_FIREBASE_CONFIGURED) {
       setNotice(
@@ -61,7 +61,7 @@ export default function GoogleAuthButton({
     }
     setBusy(true);
     try {
-      await signInWithGoogle();
+      await signInWithGoogle(preferRedirect);
     } catch (err) {
       setNotice(friendlyAuthError(err));
     } finally {
@@ -73,11 +73,11 @@ export default function GoogleAuthButton({
     const firstName = user.displayName?.split(" ")[0] || user.email?.split("@")[0] || "Account";
     const isDoctor = user.email === HOST_EMAIL && user.emailVerified;
     return (
-      <div className="flex items-center gap-2">
+      <div className="flex items-center gap-1.5">
         {isDoctor && (
           <Link
             href="/admin"
-            className="rounded-full bg-sage/70 px-3 py-1 text-xs font-medium hover:bg-sage transition"
+            className="rounded-full bg-sage/70 px-2.5 py-1.5 text-xs font-medium hover:bg-sage transition"
           >
             Dashboard
           </Link>
@@ -85,14 +85,14 @@ export default function GoogleAuthButton({
         <button
           type="button"
           onClick={() => signOut(auth)}
-          className="inline-flex items-center gap-1.5 rounded-full border border-line bg-white px-3 py-1 text-xs hover:border-brass transition"
+          className="inline-flex items-center gap-1.5 rounded-full border border-line bg-white px-3 py-1.5 text-xs hover:border-brass transition"
           title={`Signed in as ${user.email}`}
         >
           <span className="size-4 rounded-full bg-brass text-white grid place-items-center text-[10px] font-semibold">
             {firstName[0]?.toUpperCase()}
           </span>
-          <span>{firstName}</span>
-          <span className="opacity-60">· Sign out</span>
+          <span className="max-w-[72px] truncate">{firstName}</span>
+          <span className="opacity-60 hidden sm:inline">· Sign out</span>
         </button>
       </div>
     );
@@ -102,9 +102,9 @@ export default function GoogleAuthButton({
     <div className="relative">
       <button
         type="button"
-        onClick={handleSignIn}
+        onClick={() => handleSignIn(false)}
         disabled={busy}
-        className="inline-flex items-center gap-1.5 rounded-full border border-line bg-white px-3 py-1 text-xs font-medium hover:border-brass transition disabled:opacity-60"
+        className="inline-flex items-center gap-1.5 rounded-full border border-line bg-white px-3 py-1.5 text-xs font-medium hover:border-brass transition disabled:opacity-60 min-h-[36px]"
       >
         <GoogleIcon />
         <span>{busy ? "Signing in…" : "Sign in"}</span>
@@ -112,14 +112,23 @@ export default function GoogleAuthButton({
       {notice && (
         <div
           role="status"
-          className="absolute right-0 top-9 z-30 w-64 rounded-xl border border-amber-200 bg-amber-50 p-2.5 text-[11px] leading-relaxed text-amber-950 shadow-md"
+          className="fixed sm:absolute left-4 right-4 sm:left-auto sm:right-0 top-16 sm:top-10 z-50 sm:w-72 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs leading-relaxed text-amber-950 shadow-lg"
         >
           <div className="flex justify-between gap-2 items-start">
-            <span>{notice}</span>
+            <div className="space-y-1.5">
+              <p>{notice}</p>
+              <button
+                type="button"
+                onClick={() => handleSignIn(true)}
+                className="underline font-medium text-amber-900"
+              >
+                Try Redirect Sign-In
+              </button>
+            </div>
             <button
               type="button"
               onClick={() => setNotice("")}
-              className="opacity-60 hover:opacity-100 font-bold"
+              className="opacity-60 hover:opacity-100 font-bold text-base leading-none"
               aria-label="Dismiss"
             >
               ×

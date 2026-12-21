@@ -48,15 +48,24 @@ export const db = dbInstance as Firestore;
 export const google = new GoogleAuthProvider();
 google.setCustomParameters({ prompt: "select_account" });
 
-/** Sign in with Google, automatically falling back to redirect if popups are blocked. */
-export async function signInWithGoogle(): Promise<UserCredential | null> {
+const REDIRECT_FALLBACK_CODES = new Set([
+  "auth/popup-blocked",
+  "auth/operation-not-supported-in-this-environment",
+]);
+
+/** Sign in with Google, falling back to redirect when popups are blocked or unsupported. */
+export async function signInWithGoogle(preferRedirect = false): Promise<UserCredential | null> {
   if (!IS_FIREBASE_CONFIGURED) {
     throw new Error("firebase_not_configured");
+  }
+  if (preferRedirect) {
+    await signInWithRedirect(auth, google);
+    return null;
   }
   try {
     return await signInWithPopup(auth, google);
   } catch (err: any) {
-    if (err?.code === "auth/popup-blocked") {
+    if (REDIRECT_FALLBACK_CODES.has(err?.code)) {
       await signInWithRedirect(auth, google);
       return null;
     }
@@ -73,9 +82,11 @@ export function friendlyAuthError(err: any): string {
   const code = err?.code || err?.message || "";
   switch (code) {
     case "firebase_not_configured":
-      return "Firebase is not configured yet. Add NEXT_PUBLIC_FIREBASE_* values in .env.local to enable Google Sign-In.";
+      return "Firebase is not configured yet. Add NEXT_PUBLIC_FIREBASE_* values in .env.local.";
+    case "auth/configuration-not-found":
+      return "Firebase Authentication is not enabled yet in Firebase Console. Open Firebase Console → Authentication → Get started → enable Google Sign-In.";
     case "auth/popup-closed-by-user":
-      return "Sign-in cancelled before finishing.";
+      return "Sign-in was closed before finishing. Try again or use Redirect Sign-In.";
     case "auth/cancelled-popup-request":
       return "Sign-in request was cancelled. Please try again.";
     case "auth/unauthorized-domain":
@@ -85,6 +96,8 @@ export function friendlyAuthError(err: any): string {
     case "auth/network-request-failed":
       return "Network error while contacting Google Sign-In. Check your connection.";
     default:
-      return "Could not sign in with Google. Please try again.";
+      return code
+        ? `Could not sign in with Google (${code}).`
+        : "Could not sign in with Google. Please try again.";
   }
 }

@@ -42,6 +42,7 @@ export default function Home() {
   const [imgMissing, setImgMissing] = useState(false);
   const [services, setServices] = useState<[string, string][]>(SERVICES);
   const [user, setUser] = useState<User | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
 
   useEffect(() => {
     const f = () =>
@@ -64,7 +65,7 @@ export default function Home() {
   }, []);
 
   return (
-    <main className="max-w-4xl mx-auto px-5 pb-24">
+    <main className="max-w-4xl mx-auto px-4 sm:px-5 pb-20 sm:pb-24">
       <svg
         className="fixed right-3 top-1/2 -translate-y-1/2 h-24 w-8 pointer-events-none hidden sm:block"
         viewBox="0 0 24 40"
@@ -81,57 +82,123 @@ export default function Home() {
         />
       </svg>
 
-      <nav className="pt-5 flex items-center justify-between text-xs">
-        <span className="text-brass font-medium tracking-wider uppercase">
-          Khetan Dental
-        </span>
-        <div className="flex items-center gap-4">
-          <a href="#services" className="opacity-75 hover:opacity-100 transition">
-            Services
-          </a>
-          <Link href="/teeth" className="opacity-75 hover:opacity-100 transition">
-            3D Teeth
-          </Link>
-          <Link href="/xray" className="opacity-75 hover:opacity-100 transition">
-            AI X-Ray
-          </Link>
-          <a href="#book" className="opacity-75 hover:opacity-100 transition">
-            Book
-          </a>
-          <a href="#ask" className="opacity-75 hover:opacity-100 transition">
-            Ask
-          </a>
-          <GoogleAuthButton onUserChange={setUser} />
-          <Link
-            href="/admin"
-            className="rounded-full border border-line bg-white px-3 py-1 hover:border-brass hover:text-brass-dark transition"
-          >
-            Doctor Portal
-          </Link>
+      <nav className="pt-4 sm:pt-5">
+        <div className="flex items-center justify-between gap-2 text-xs">
+          <span className="text-brass font-semibold tracking-wider uppercase whitespace-nowrap">
+            Khetan Dental
+          </span>
+
+          {/* Desktop navigation */}
+          <div className="hidden md:flex items-center gap-4">
+            <a href="#services" className="opacity-75 hover:opacity-100 transition">
+              Services
+            </a>
+            <Link href="/teeth" className="opacity-75 hover:opacity-100 transition">
+              3D Teeth
+            </Link>
+            <Link href="/xray" className="opacity-75 hover:opacity-100 transition">
+              AI X-Ray
+            </Link>
+            <a href="#book" className="opacity-75 hover:opacity-100 transition">
+              Book
+            </a>
+            <a href="#ask" className="opacity-75 hover:opacity-100 transition">
+              Ask
+            </a>
+            <GoogleAuthButton onUserChange={setUser} />
+            <Link
+              href="/admin"
+              className="rounded-full border border-line bg-white px-3 py-1.5 hover:border-brass hover:text-brass-dark transition"
+            >
+              Doctor Portal
+            </Link>
+          </div>
+
+          {/* Mobile navigation controls */}
+          <div className="flex md:hidden items-center gap-2">
+            <GoogleAuthButton onUserChange={setUser} />
+            <button
+              type="button"
+              onClick={() => setMenuOpen((o) => !o)}
+              aria-expanded={menuOpen}
+              aria-label="Toggle menu"
+              className="inline-flex items-center justify-center rounded-full border border-line bg-white size-9 text-base"
+            >
+              {menuOpen ? "✕" : "☰"}
+            </button>
+          </div>
         </div>
+
+        {/* Mobile slide-down menu */}
+        {menuOpen && (
+          <div className="md:hidden mt-3 card p-3 grid gap-1.5 text-sm">
+            <a
+              href="#services"
+              onClick={() => setMenuOpen(false)}
+              className="rounded-xl px-3 py-2.5 hover:bg-cream transition"
+            >
+              Services &amp; Indicative Fees
+            </a>
+            <Link
+              href="/teeth"
+              onClick={() => setMenuOpen(false)}
+              className="rounded-xl px-3 py-2.5 hover:bg-cream transition"
+            >
+              Interactive 3D Teeth Guide
+            </Link>
+            <Link
+              href="/xray"
+              onClick={() => setMenuOpen(false)}
+              className="rounded-xl px-3 py-2.5 hover:bg-cream transition"
+            >
+              AI Dental X-Ray Checker
+            </Link>
+            <a
+              href="#book"
+              onClick={() => setMenuOpen(false)}
+              className="rounded-xl px-3 py-2.5 hover:bg-cream transition"
+            >
+              Book Appointment
+            </a>
+            <a
+              href="#ask"
+              onClick={() => setMenuOpen(false)}
+              className="rounded-xl px-3 py-2.5 hover:bg-cream transition"
+            >
+              Ask the Doctor
+            </a>
+            <Link
+              href="/admin"
+              onClick={() => setMenuOpen(false)}
+              className="rounded-xl px-3 py-2.5 bg-sage/40 font-medium hover:bg-sage/60 transition"
+            >
+              Doctor Portal
+            </Link>
+          </div>
+        )}
       </nav>
 
-      <header className="py-14 text-center">
+      <header className="py-10 sm:py-14 text-center">
         <p className="text-brass tracking-widest text-xs uppercase">
           Raha, Nagaon · Assam 782103
         </p>
-        <h1 className="font-display text-5xl sm:text-6xl font-semibold mt-3 tracking-tight">
+        <h1 className="font-display text-4xl sm:text-6xl font-semibold mt-3 tracking-tight">
           Khetan Dental Clinic
         </h1>
-        <p className="mt-3 opacity-80">
+        <p className="mt-3 text-sm sm:text-base opacity-80">
           Led by Dr. Prachi Khetan, BDS · near AGVB Bank
         </p>
-        <div className="mt-6 flex gap-3 justify-center flex-wrap">
-          <a href="#book" className="cta">
+        <div className="mt-6 flex flex-col sm:flex-row gap-2.5 sm:gap-3 justify-center">
+          <a href="#book" className="cta w-full sm:w-auto">
             Book appointment
           </a>
-          <Link href="/teeth" className="pill">
+          <Link href="/teeth" className="pill w-full sm:w-auto">
             Interactive 3D Teeth Guide
           </Link>
-          <Link href="/xray" className="pill">
+          <Link href="/xray" className="pill w-full sm:w-auto">
             AI X-Ray Checker
           </Link>
-          <a href="tel:+919101616156" className="pill">
+          <a href="tel:+919101616156" className="pill w-full sm:w-auto">
             Call 9101616156
           </a>
         </div>
@@ -240,7 +307,7 @@ export default function Home() {
             across 4 BDS years · Oral health camps at Paathshala NGO &amp;
             Saraswati Vidya Niketan School, Jaipur
           </p>
-          <p>
+          <p className="break-all sm:break-normal">
             <a
               className="underline decoration-brass/60 hover:text-brass-dark"
               href="mailto:dr.prachikhetan.bds18@gmail.com"

@@ -1159,13 +1159,12 @@ export default function JawViewer() {
 
         {/* 3D Canvas */}
         <div
-          className="relative rounded-2xl border border-brass/40 overflow-hidden shadow-[0_8px_30px_rgba(31,42,36,0.06)]"
+          className="relative rounded-2xl border border-brass/40 overflow-hidden shadow-[0_8px_30px_rgba(31,42,36,0.06)] h-[340px] sm:h-[460px] lg:h-[560px] touch-none"
           style={{
             background:
               mode === "inspect"
                 ? "radial-gradient(circle at 50% 35%, #E7F0ED, #FAF8F4 78%)"
                 : "radial-gradient(circle at 50% 28%, #DCEAE6, #FAF8F4 76%)",
-            height: "min(72vh, 580px)",
           }}
         >
           {/* Floating context badge */}
@@ -1238,7 +1237,7 @@ export default function JawViewer() {
             Reset view
           </button>
           <select
-            className="inp !w-auto !py-1.5 !text-xs"
+            className="inp w-full sm:!w-auto !py-1.5 text-sm sm:!text-xs"
             aria-label="Select tooth"
             value={sel ?? ""}
             onChange={(e) => e.target.value && pick(+e.target.value)}

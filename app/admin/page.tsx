@@ -41,6 +41,7 @@ export default function Admin() {
     "loading" | "out" | "denied" | "ok" | "local"
   >(IS_FIREBASE_CONFIGURED ? "loading" : "out");
   const [authEmail, setAuthEmail] = useState("");
+  const [deniedEmail, setDeniedEmail] = useState("");
   const [authError, setAuthError] = useState("");
   const [authBusy, setAuthBusy] = useState(false);
 
@@ -58,21 +59,23 @@ export default function Admin() {
         u.emailVerified &&
         t.signInProvider === "google.com";
       if (!ok) {
+        setDeniedEmail(u.email || "");
         await signOut(auth);
         setAuthEmail("");
         return setState("denied");
       }
+      setDeniedEmail("");
       setAuthEmail(u.email || "");
       setAuthError("");
       setState("ok");
     });
   }, []);
 
-  async function doGoogleLogin() {
+  async function doGoogleLogin(preferRedirect = false) {
     setAuthError("");
     setAuthBusy(true);
     try {
-      await signInWithGoogle();
+      await signInWithGoogle(preferRedirect);
     } catch (err) {
       setAuthError(friendlyAuthError(err));
     } finally {
@@ -86,18 +89,28 @@ export default function Admin() {
 
   if (state === "denied") {
     return (
-      <main className="p-10 text-center max-w-md mx-auto">
-        <h1 className="font-display text-3xl font-semibold">Access Denied</h1>
-        <p className="mt-2 text-sm opacity-80">
-          This Google account is not authorised to access the clinic dashboard.
-        </p>
-        <div className="mt-6 flex gap-3 justify-center">
-          <button className="cta" onClick={() => setState("out")}>
-            Back
-          </button>
-          <Link href="/" className="pill">
-            Website
-          </Link>
+      <main className="p-6 sm:p-10 text-center max-w-md mx-auto mt-8">
+        <div className="card p-6 space-y-3">
+          <h1 className="font-display text-3xl font-semibold">Access Denied</h1>
+          <p className="text-sm opacity-80 leading-relaxed">
+            {deniedEmail ? (
+              <>
+                Signed in as <b className="break-all">{deniedEmail}</b>, but the
+                Doctor Portal is restricted to{" "}
+                <b className="break-all">{HOST_EMAIL}</b>.
+              </>
+            ) : (
+              "This Google account is not authorised to access the clinic dashboard."
+            )}
+          </p>
+          <div className="pt-2 flex gap-3 justify-center flex-wrap">
+            <button className="cta" onClick={() => setState("out")}>
+              Try another account
+            </button>
+            <Link href="/" className="pill">
+              Website
+            </Link>
+          </div>
         </div>
       </main>
     );
@@ -105,26 +118,34 @@ export default function Admin() {
 
   if (state === "out") {
     return (
-      <main className="p-10 text-center max-w-lg mx-auto mt-12">
-        <div className="card p-8 space-y-4">
+      <main className="px-4 py-8 sm:p-10 text-center max-w-lg mx-auto mt-6 sm:mt-12">
+        <div className="card p-6 sm:p-8 space-y-4">
           <p className="text-brass uppercase tracking-widest text-xs">
             Khetan Dental Clinic
           </p>
-          <h1 className="font-display text-4xl font-semibold">Doctor Portal</h1>
+          <h1 className="font-display text-3xl sm:text-4xl font-semibold">Doctor Portal</h1>
 
           {IS_FIREBASE_CONFIGURED ? (
             <div className="space-y-3">
               <button
                 className="cta mt-2 w-full"
                 disabled={authBusy}
-                onClick={doGoogleLogin}
+                onClick={() => doGoogleLogin(false)}
               >
                 {authBusy ? "Opening Google Sign-In…" : "Sign in with Google"}
+              </button>
+              <button
+                type="button"
+                className="pill w-full !text-xs"
+                disabled={authBusy}
+                onClick={() => doGoogleLogin(true)}
+              >
+                Use Redirect Sign-In (best for mobile)
               </button>
               {authError && (
                 <p
                   role="alert"
-                  className="text-xs rounded-xl border border-red-200 bg-red-50 p-3 text-red-700 text-left"
+                  className="text-xs rounded-xl border border-red-200 bg-red-50 p-3 text-red-700 text-left leading-relaxed"
                 >
                   {authError}
                 </p>
@@ -241,28 +262,28 @@ function Slots() {
 
   return (
     <div className="space-y-4">
-      <div className="card p-4 flex gap-2 flex-wrap items-center">
+      <div className="card p-4 grid grid-cols-1 sm:flex gap-2 flex-wrap items-center">
         <input
           type="date"
-          className="inp w-auto"
+          className="inp w-full sm:w-auto"
           value={d}
           onChange={(e) => setD(e.target.value)}
         />
         <input
           type="time"
-          className="inp w-auto"
+          className="inp w-full sm:w-auto"
           value={tm}
           onChange={(e) => setTm(e.target.value)}
         />
         <input
           type="number"
           min={1}
-          className="inp w-24"
+          className="inp w-full sm:w-24"
           value={cap}
           onChange={(e) => setCap(Math.max(1, +e.target.value || 1))}
         />
         <button
-          className="cta"
+          className="cta w-full sm:w-auto"
           onClick={() => d && addSlot(d, tm, cap)}
         >
           Add slot
@@ -436,28 +457,28 @@ function Meds() {
 
   return (
     <div className="space-y-3">
-      <div className="card p-4 flex gap-2 flex-wrap items-center">
+      <div className="card p-4 grid grid-cols-1 sm:flex gap-2 flex-wrap items-center">
         <input
-          className="inp sm:w-64"
+          className="inp w-full sm:w-64"
           placeholder="Medicine name"
           value={n}
           onChange={(e) => setN(e.target.value)}
         />
         <input
           type="number"
-          className="inp w-28"
+          className="inp w-full sm:w-28"
           placeholder="₹ price"
           value={p}
           onChange={(e) => setP(e.target.value)}
         />
         <input
           type="number"
-          className="inp w-28"
+          className="inp w-full sm:w-28"
           placeholder="Stock"
           value={s}
           onChange={(e) => setS(e.target.value)}
         />
-        <button className="cta" onClick={add}>
+        <button className="cta w-full sm:w-auto" onClick={add}>
           Add
         </button>
       </div>
@@ -526,10 +547,10 @@ function SvcQ() {
         )}
         <div className="space-y-2">
           {sv.map((x) => (
-            <div key={x.id} className="card p-3 flex gap-3 items-center">
+            <div key={x.id} className="card p-3 flex flex-col sm:flex-row gap-2 sm:gap-3 sm:items-center">
               <span className="flex-1 text-sm">{x.name}</span>
               <input
-                className="inp w-44"
+                className="inp w-full sm:w-44"
                 defaultValue={x.fee}
                 onBlur={(e) => updateService(x.id, e.target.value)}
               />

@@ -234,7 +234,7 @@ export default function XrayAnalyzer({
                 setDragging(false);
                 handleFile(e.dataTransfer.files?.[0]);
               }}
-              className={`w-full rounded-2xl border-2 border-dashed p-10 text-center transition cursor-pointer ${
+              className={`w-full rounded-2xl border-2 border-dashed p-6 sm:p-10 text-center transition cursor-pointer ${
                 dragging
                   ? "border-brass bg-brass/10"
                   : "border-line bg-cream/60 hover:border-brass"
@@ -298,7 +298,7 @@ export default function XrayAnalyzer({
                     </button>
                   </div>
                 </div>
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <label className="block">
                     <span className="opacity-70">Brightness ({brightness}%)</span>
                     <input
@@ -568,7 +568,7 @@ export default function XrayAnalyzer({
                 <label className="text-xs font-medium opacity-75 block">
                   Ask a follow-up question about this X-ray
                 </label>
-                <div className="flex gap-2 flex-wrap sm:flex-nowrap">
+                <div className="flex flex-col sm:flex-row gap-2">
                   <input
                     className="inp"
                     placeholder="e.g., Does this look like it may need a root canal?"
@@ -578,7 +578,7 @@ export default function XrayAnalyzer({
                   />
                   <button
                     type="submit"
-                    className="cta whitespace-nowrap !py-2 !px-4 !text-xs"
+                    className="cta whitespace-nowrap w-full sm:w-auto !py-2 !px-4 !text-xs"
                     disabled={busy || !followUp.trim()}
                   >
                     {busy ? "Asking…" : "Ask AI"}
