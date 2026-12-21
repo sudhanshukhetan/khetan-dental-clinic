@@ -1,5 +1,6 @@
 node_modules
 .next
+.vercel
 out
 .env
 .env.local
@@ -8,3 +9,4 @@ out
 .DS_Store
 *.log
 tsconfig.tsbuildinfo
+.env*
