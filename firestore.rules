@@ -1,0 +1,77 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{db}/documents {
+    function isHost() {
+      return request.auth != null
+        && request.auth.token.email == "dr.prachikhetan.bds18@gmail.com"
+        && request.auth.token.email_verified == true
+        && request.auth.token.firebase.sign_in_provider == "google.com";
+    }
+
+    function str(v, max) {
+      return v is string && v.size() > 0 && v.size() <= max;
+    }
+
+    function validIndianPhone(v) {
+      return v is string && v.matches('^[6-9][0-9]{9}$');
+    }
+
+    match /services/{id} {
+      allow read: if true;
+      allow write: if isHost();
+    }
+
+    match /slots/{id} {
+      allow read: if resource.data.open == true || isHost();
+      allow create, delete: if isHost();
+      allow update: if isHost() || (
+        resource.data.open == true
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['booked'])
+        && request.resource.data.booked is int
+        && resource.data.booked is int
+        && resource.data.capacity is int
+        && request.resource.data.booked == resource.data.booked + 1
+        && request.resource.data.booked <= resource.data.capacity
+      );
+    }
+
+    match /appointments/{id} {
+      allow read, update, delete: if isHost();
+      allow create: if request.resource.data.keys().hasOnly(
+          ['name','phone','date','time','slotId','service','notes','consent','status','createdAt'])
+        && str(request.resource.data.name, 80)
+        && validIndianPhone(request.resource.data.phone)
+        && request.resource.data.date is string
+        && request.resource.data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && request.resource.data.time is string
+        && request.resource.data.time.matches('^[0-9]{2}:[0-9]{2}$')
+        && request.resource.data.slotId is string
+        && request.resource.data.slotId.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{2}:[0-9]{2}$')
+        && exists(/databases/$(db)/documents/slots/$(request.resource.data.slotId))
+        && get(/databases/$(db)/documents/slots/$(request.resource.data.slotId)).data.open == true
+        && str(request.resource.data.service, 80)
+        && (!('notes' in request.resource.data) || (request.resource.data.notes is string && request.resource.data.notes.size() <= 500))
+        && request.resource.data.consent == true
+        && request.resource.data.status == 'Pending'
+        && request.resource.data.createdAt == request.time;
+    }
+
+    match /queries/{id} {
+      allow read, update, delete: if isHost();
+      allow create: if request.resource.data.keys().hasOnly(['name','phone','question','status','createdAt'])
+        && str(request.resource.data.name, 80)
+        && validIndianPhone(request.resource.data.phone)
+        && str(request.resource.data.question, 1000)
+        && request.resource.data.status == 'New'
+        && request.resource.data.createdAt == request.time;
+    }
+
+    match /medicines/{id} {
+      allow read, write: if isHost();
+    }
+
+    match /{other=**} {
+      allow read, write: if false;
+    }
+  }
+}

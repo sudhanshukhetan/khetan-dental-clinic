@@ -1,0 +1,382 @@
+"use client";
+
+import {
+  collection,
+  doc,
+  getDocs,
+  query,
+  where,
+  runTransaction,
+  addDoc,
+  setDoc,
+  updateDoc,
+  deleteDoc,
+  onSnapshot,
+  orderBy,
+  serverTimestamp,
+} from "firebase/firestore";
+import { db, IS_FIREBASE_CONFIGURED, clean } from "@/lib/firebase";
+import { SERVICES } from "@/lib/data";
+import { validateIndianPhone } from "@/lib/phone";
+
+export type Row = { id: string; [k: string]: any };
+
+export type Slot = {
+  id: string;
+  date: string;
+  time: string;
+  capacity: number;
+  booked: number;
+  open: boolean;
+};
+
+type CollectionName = "slots" | "appointments" | "medicines" | "services" | "queries";
+
+const LOCAL_PREFIX = "khetan_dental_";
+const LOCAL_EVENT = "khetan-dental-store-update";
+const SEED_FLAG = `${LOCAL_PREFIX}seeded_v1`;
+const FEES_VERSION_FLAG = `${LOCAL_PREFIX}fees_v2`;
+
+function todayOffsetISO(days: number): string {
+  const d = new Date();
+  d.setDate(d.getDate() + days);
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+function makeId(prefix: string): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return `${prefix}_${crypto.randomUUID().slice(0, 8)}`;
+  }
+  return `${prefix}_${Math.random().toString(36).slice(2, 10)}`;
+}
+
+function readLocal(name: CollectionName): Row[] {
+  if (typeof window === "undefined") return [];
+  ensureLocalSeed();
+  try {
+    const raw = window.localStorage.getItem(`${LOCAL_PREFIX}${name}`);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeLocal(name: CollectionName, rows: Row[]) {
+  if (typeof window === "undefined") return;
+  window.localStorage.setItem(`${LOCAL_PREFIX}${name}`, JSON.stringify(rows));
+  window.dispatchEvent(new CustomEvent(LOCAL_EVENT, { detail: { name } }));
+}
+
+function ensureLocalSeed() {
+  if (typeof window === "undefined") return;
+  if (!window.localStorage.getItem(SEED_FLAG)) {
+    const sampleSlots: Slot[] = [];
+    const defaultTimes = ["10:00", "11:30", "15:30", "17:00"];
+    for (let i = 0; i < 7; i++) {
+      const date = todayOffsetISO(i);
+      for (const time of defaultTimes) {
+        sampleSlots.push({
+          id: `${date}_${time}`,
+          date,
+          time,
+          capacity: 2,
+          booked: 0,
+          open: true,
+        });
+      }
+    }
+
+    const sampleServices: Row[] = SERVICES.map(([name, fee], i) => ({
+      id: String(i),
+      name,
+      fee,
+    }));
+
+    const sampleMedicines: Row[] = [
+      { id: "med_1", name: "Amoxicillin 500mg (10 caps)", price: 95, stock: 24, available: true },
+      { id: "med_2", name: "Chlorhexidine Mouthwash 150ml", price: 140, stock: 4, available: true },
+    ];
+
+    window.localStorage.setItem(`${LOCAL_PREFIX}slots`, JSON.stringify(sampleSlots));
+    window.localStorage.setItem(`${LOCAL_PREFIX}services`, JSON.stringify(sampleServices));
+    window.localStorage.setItem(`${LOCAL_PREFIX}medicines`, JSON.stringify(sampleMedicines));
+    window.localStorage.setItem(`${LOCAL_PREFIX}appointments`, JSON.stringify([]));
+    window.localStorage.setItem(`${LOCAL_PREFIX}queries`, JSON.stringify([]));
+    window.localStorage.setItem(SEED_FLAG, "1");
+    window.localStorage.setItem(FEES_VERSION_FLAG, "1");
+    return;
+  }
+
+  // Upgrade default fees once without touching user appointments, slots, or queries
+  if (!window.localStorage.getItem(FEES_VERSION_FLAG)) {
+    const updatedServices: Row[] = SERVICES.map(([name, fee], i) => ({
+      id: String(i),
+      name,
+      fee,
+    }));
+    window.localStorage.setItem(`${LOCAL_PREFIX}services`, JSON.stringify(updatedServices));
+    window.localStorage.setItem(FEES_VERSION_FLAG, "1");
+  }
+}
+
+function sortRows(rows: Row[], order?: string): Row[] {
+  if (!order) return rows;
+  return [...rows].sort((a, b) => {
+    const av = a[order];
+    const bv = b[order];
+    if (typeof av === "number" && typeof bv === "number") return av - bv;
+    return String(av ?? "").localeCompare(String(bv ?? ""));
+  });
+}
+
+export function subscribeCollection(
+  name: CollectionName,
+  cb: (rows: Row[]) => void,
+  order?: string
+): () => void {
+  if (IS_FIREBASE_CONFIGURED) {
+    const ref = order
+      ? query(collection(db, name), orderBy(order))
+      : collection(db, name);
+    return onSnapshot(ref, (snap) => {
+      cb(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+    });
+  }
+
+  const emit = () => cb(sortRows(readLocal(name), order));
+  emit();
+
+  const onLocal = (e: Event) => {
+    const detail = (e as CustomEvent).detail;
+    if (!detail?.name || detail.name === name) emit();
+  };
+  const onStorage = (e: StorageEvent) => {
+    if (e.key === `${LOCAL_PREFIX}${name}` || e.key === null) emit();
+  };
+
+  window.addEventListener(LOCAL_EVENT, onLocal);
+  window.addEventListener("storage", onStorage);
+  return () => {
+    window.removeEventListener(LOCAL_EVENT, onLocal);
+    window.removeEventListener("storage", onStorage);
+  };
+}
+
+export async function getOpenSlotsForDate(date: string): Promise<Slot[]> {
+  if (!date) return [];
+  if (IS_FIREBASE_CONFIGURED) {
+    const s = await getDocs(
+      query(collection(db, "slots"), where("date", "==", date), where("open", "==", true))
+    );
+    return s.docs
+      .map((d) => ({ id: d.id, ...(d.data() as Omit<Slot, "id">) }))
+      .filter((x) => x.booked < x.capacity)
+      .sort((a, b) => a.time.localeCompare(b.time));
+  }
+
+  const rows = readLocal("slots") as Slot[];
+  return rows
+    .filter((x) => x.date === date && x.open && x.booked < x.capacity)
+    .sort((a, b) => a.time.localeCompare(b.time));
+}
+
+export async function bookAppointment(input: {
+  name: string;
+  phone: string;
+  date: string;
+  time: string;
+  slotId: string;
+  service: string;
+  notes: string;
+}): Promise<string> {
+  const phoneCheck = validateIndianPhone(input.phone);
+  if (phoneCheck.status !== "valid") {
+    throw new Error("invalid_phone");
+  }
+  const normalizedPhone = phoneCheck.normalized;
+  const safeNotes = clean(input.notes, 500);
+  if (IS_FIREBASE_CONFIGURED) {
+    const aref = doc(collection(db, "appointments"));
+    const sref = doc(db, "slots", input.slotId);
+    await runTransaction(db, async (tx) => {
+      const s = (await tx.get(sref)).data() as Slot | undefined;
+      if (!s || !s.open || s.booked >= s.capacity) throw new Error("full");
+      tx.update(sref, { booked: s.booked + 1 });
+      tx.set(aref, {
+        name: input.name,
+        phone: normalizedPhone,
+        date: input.date,
+        time: input.time,
+        slotId: input.slotId,
+        service: input.service,
+        notes: safeNotes,
+        consent: true,
+        status: "Pending",
+        createdAt: serverTimestamp(),
+      });
+    });
+    return aref.id;
+  }
+
+  const slots = readLocal("slots") as Slot[];
+  const idx = slots.findIndex((s) => s.id === input.slotId);
+  if (idx === -1 || !slots[idx].open || slots[idx].booked >= slots[idx].capacity) {
+    throw new Error("full");
+  }
+  slots[idx] = { ...slots[idx], booked: slots[idx].booked + 1 };
+  writeLocal("slots", slots);
+
+  const id = makeId("apt");
+  const appts = readLocal("appointments");
+  appts.push({
+    id,
+    name: input.name,
+    phone: normalizedPhone,
+    date: input.date,
+    time: input.time,
+    slotId: input.slotId,
+    service: input.service,
+    notes: safeNotes,
+    consent: true,
+    status: "Pending",
+    createdAt: Date.now(),
+  });
+  writeLocal("appointments", appts);
+  return id;
+}
+
+export async function submitQuery(input: {
+  name: string;
+  phone: string;
+  question: string;
+}): Promise<void> {
+  const phoneCheck = validateIndianPhone(input.phone);
+  const payload = {
+    name: clean(input.name, 80),
+    phone: phoneCheck.normalized,
+    question: clean(input.question, 1000),
+    status: "New",
+  };
+  if (!payload.name || phoneCheck.status !== "valid" || !payload.question) {
+    throw new Error("invalid");
+  }
+
+  if (IS_FIREBASE_CONFIGURED) {
+    await addDoc(collection(db, "queries"), {
+      ...payload,
+      createdAt: serverTimestamp(),
+    });
+    return;
+  }
+
+  const rows = readLocal("queries");
+  rows.push({ id: makeId("qry"), ...payload, createdAt: Date.now() });
+  writeLocal("queries", rows);
+}
+
+export async function addSlot(date: string, time: string, capacity: number) {
+  const id = `${date}_${time}`;
+  const data = { date, time, capacity: Math.max(1, capacity), booked: 0, open: true };
+  if (IS_FIREBASE_CONFIGURED) {
+    await setDoc(doc(db, "slots", id), data);
+    return;
+  }
+  const rows = readLocal("slots").filter((x) => x.id !== id);
+  rows.push({ id, ...data });
+  writeLocal("slots", rows);
+}
+
+export async function toggleSlotOpen(id: string, open: boolean) {
+  if (IS_FIREBASE_CONFIGURED) {
+    await updateDoc(doc(db, "slots", id), { open });
+    return;
+  }
+  writeLocal(
+    "slots",
+    readLocal("slots").map((x) => (x.id === id ? { ...x, open } : x))
+  );
+}
+
+export async function removeSlot(id: string) {
+  if (IS_FIREBASE_CONFIGURED) {
+    await deleteDoc(doc(db, "slots", id));
+    return;
+  }
+  writeLocal(
+    "slots",
+    readLocal("slots").filter((x) => x.id !== id)
+  );
+}
+
+export async function updateAppointment(id: string, patch: Record<string, any>) {
+  if (IS_FIREBASE_CONFIGURED) {
+    await updateDoc(doc(db, "appointments", id), patch);
+    return;
+  }
+  writeLocal(
+    "appointments",
+    readLocal("appointments").map((x) => (x.id === id ? { ...x, ...patch } : x))
+  );
+}
+
+export async function addMedicine(name: string, price: number, stock: number) {
+  const data = { name: clean(name, 80), price, stock, available: true };
+  if (IS_FIREBASE_CONFIGURED) {
+    await addDoc(collection(db, "medicines"), data);
+    return;
+  }
+  const rows = readLocal("medicines");
+  rows.push({ id: makeId("med"), ...data });
+  writeLocal("medicines", rows);
+}
+
+export async function updateMedicine(id: string, patch: Record<string, any>) {
+  if (IS_FIREBASE_CONFIGURED) {
+    await updateDoc(doc(db, "medicines", id), patch);
+    return;
+  }
+  writeLocal(
+    "medicines",
+    readLocal("medicines").map((x) => (x.id === id ? { ...x, ...patch } : x))
+  );
+}
+
+export async function seedDefaultServices() {
+  if (IS_FIREBASE_CONFIGURED) {
+    await Promise.all(
+      SERVICES.map(([name, fee], i) => setDoc(doc(db, "services", String(i)), { name, fee }))
+    );
+    return;
+  }
+  writeLocal(
+    "services",
+    SERVICES.map(([name, fee], i) => ({ id: String(i), name, fee }))
+  );
+}
+
+export async function updateService(id: string, fee: string) {
+  const safe = clean(fee, 40);
+  if (IS_FIREBASE_CONFIGURED) {
+    await updateDoc(doc(db, "services", id), { fee: safe });
+    return;
+  }
+  writeLocal(
+    "services",
+    readLocal("services").map((x) => (x.id === id ? { ...x, fee: safe } : x))
+  );
+}
+
+export async function updateQuery(id: string, patch: Record<string, any>) {
+  if (IS_FIREBASE_CONFIGURED) {
+    await updateDoc(doc(db, "queries", id), patch);
+    return;
+  }
+  writeLocal(
+    "queries",
+    readLocal("queries").map((x) => (x.id === id ? { ...x, ...patch } : x))
+  );
+}

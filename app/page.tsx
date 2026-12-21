@@ -1,0 +1,582 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useState } from "react";
+import type { User } from "firebase/auth";
+import { WA, clean, IS_FIREBASE_CONFIGURED } from "@/lib/firebase";
+import { SERVICES, SKILLS } from "@/lib/data";
+import { validateIndianPhone } from "@/lib/phone";
+import PhoneInput from "@/components/PhoneInput";
+import GoogleAuthButton from "@/components/GoogleAuthButton";
+import {
+  type Slot,
+  bookAppointment,
+  getOpenSlotsForDate,
+  submitQuery,
+  subscribeCollection,
+} from "@/lib/store";
+
+const Divider = () => (
+  <svg
+    viewBox="0 0 400 20"
+    className="w-48 mx-auto my-10 text-brass"
+    fill="none"
+    stroke="currentColor"
+    aria-hidden
+  >
+    <path d="M0 10h160M240 10h160" />
+    <path d="M180 4c6-4 14-4 20 0 6-4 14-4 20 0-2 10-6 14-10 14s-4-6-10-6-6 6-10 6-8-4-10-14z" />
+  </svg>
+);
+
+function getLocalTodayISO() {
+  const d = new Date();
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
+export default function Home() {
+  const [pct, setPct] = useState(0);
+  const [imgMissing, setImgMissing] = useState(false);
+  const [services, setServices] = useState<[string, string][]>(SERVICES);
+  const [user, setUser] = useState<User | null>(null);
+
+  useEffect(() => {
+    const f = () =>
+      setPct(
+        window.scrollY /
+          Math.max(1, document.body.scrollHeight - window.innerHeight)
+      );
+    f();
+    window.addEventListener("scroll", f, { passive: true });
+    return () => window.removeEventListener("scroll", f);
+  }, []);
+
+  useEffect(() => {
+    const unsub = subscribeCollection("services", (rows) => {
+      if (rows.length) {
+        setServices(rows.map((r) => [String(r.name), String(r.fee)]));
+      }
+    });
+    return () => unsub();
+  }, []);
+
+  return (
+    <main className="max-w-4xl mx-auto px-5 pb-24">
+      <svg
+        className="fixed right-3 top-1/2 -translate-y-1/2 h-24 w-8 pointer-events-none hidden sm:block"
+        viewBox="0 0 24 40"
+        fill="none"
+        stroke="#B68D40"
+        strokeWidth="1.5"
+        aria-hidden
+      >
+        <path
+          pathLength="1"
+          strokeDasharray="1"
+          strokeDashoffset={1 - pct}
+          d="M12 3c-4-2-9 0-9 6 0 6 3 8 3 14 0 6 2 14 4 14s2-7 2-9 0 9 2 9 4-8 4-14c0-6 3-8 3-14 0-6-5-8-9-6z"
+        />
+      </svg>
+
+      <nav className="pt-5 flex items-center justify-between text-xs">
+        <span className="text-brass font-medium tracking-wider uppercase">
+          Khetan Dental
+        </span>
+        <div className="flex items-center gap-4">
+          <a href="#services" className="opacity-75 hover:opacity-100 transition">
+            Services
+          </a>
+          <Link href="/teeth" className="opacity-75 hover:opacity-100 transition">
+            3D Teeth
+          </Link>
+          <Link href="/xray" className="opacity-75 hover:opacity-100 transition">
+            AI X-Ray
+          </Link>
+          <a href="#book" className="opacity-75 hover:opacity-100 transition">
+            Book
+          </a>
+          <a href="#ask" className="opacity-75 hover:opacity-100 transition">
+            Ask
+          </a>
+          <GoogleAuthButton onUserChange={setUser} />
+          <Link
+            href="/admin"
+            className="rounded-full border border-line bg-white px-3 py-1 hover:border-brass hover:text-brass-dark transition"
+          >
+            Doctor Portal
+          </Link>
+        </div>
+      </nav>
+
+      <header className="py-14 text-center">
+        <p className="text-brass tracking-widest text-xs uppercase">
+          Raha, Nagaon · Assam 782103
+        </p>
+        <h1 className="font-display text-5xl sm:text-6xl font-semibold mt-3 tracking-tight">
+          Khetan Dental Clinic
+        </h1>
+        <p className="mt-3 opacity-80">
+          Led by Dr. Prachi Khetan, BDS · near AGVB Bank
+        </p>
+        <div className="mt-6 flex gap-3 justify-center flex-wrap">
+          <a href="#book" className="cta">
+            Book appointment
+          </a>
+          <Link href="/teeth" className="pill">
+            Interactive 3D Teeth Guide
+          </Link>
+          <Link href="/xray" className="pill">
+            AI X-Ray Checker
+          </Link>
+          <a href="tel:+919101616156" className="pill">
+            Call 9101616156
+          </a>
+        </div>
+        {!IS_FIREBASE_CONFIGURED && (
+          <p className="mt-5 inline-block rounded-full bg-sage/60 px-3.5 py-1 text-[11px] text-ink/80">
+            Local preview mode · bookings &amp; queries are saved in your browser
+          </p>
+        )}
+      </header>
+
+      <Divider />
+
+      <section id="services">
+        <h2 className="font-display text-3xl font-semibold mb-1">
+          Services &amp; indicative fees
+        </h2>
+        <p className="text-sm opacity-70 mb-5">
+          Estimates only — final fee is confirmed after clinical examination.
+        </p>
+        <div className="grid sm:grid-cols-2 gap-3">
+          {services.map(([n, f]) => (
+            <div
+              key={n}
+              className="card p-4 flex justify-between items-center gap-3"
+            >
+              <span className="text-sm sm:text-base">{n}</span>
+              <b className="text-brass whitespace-nowrap text-sm sm:text-base">
+                {f}
+              </b>
+            </div>
+          ))}
+        </div>
+        <p className="text-sm mt-3 opacity-80">
+          Implants &amp; impaction: Fellowship-trained.
+        </p>
+        <div className="grid sm:grid-cols-2 gap-4 mt-6">
+          <div className="card p-5 flex flex-col justify-between gap-4 bg-sage/25 border-brass/30">
+            <div>
+              <p className="text-brass uppercase tracking-widest text-[11px] font-medium">
+                Interactive 3D guide
+              </p>
+              <h3 className="font-display text-2xl font-semibold mt-0.5">
+                Know your teeth
+              </h3>
+              <p className="text-sm opacity-75 mt-1">
+                Rotate a 3D jaw, tap any tooth, inspect crowns and branching roots up close, and see how common conditions affect individual teeth.
+              </p>
+            </div>
+            <Link href="/teeth" className="cta w-fit whitespace-nowrap">
+              Explore 3D jaw
+            </Link>
+          </div>
+
+          <div className="card p-5 flex flex-col justify-between gap-4 bg-cream border-brass/30">
+            <div>
+              <p className="text-brass uppercase tracking-widest text-[11px] font-medium">
+                Groq Vision AI · Patients &amp; Doctors
+              </p>
+              <h3 className="font-display text-2xl font-semibold mt-0.5">
+                AI Dental X-Ray Checker
+              </h3>
+              <p className="text-sm opacity-75 mt-1">
+                Upload a photo of a dental X-ray to get a calm, plain-language explanation for patients and clinical observations for doctors.
+              </p>
+            </div>
+            <Link href="/xray" className="cta w-fit whitespace-nowrap">
+              Upload X-Ray
+            </Link>
+          </div>
+        </div>
+      </section>
+
+      <Divider />
+
+      <section className="grid sm:grid-cols-[180px_1fr] gap-6 items-center">
+        <div className="relative size-40 rounded-full border-2 border-brass bg-sage grid place-items-center overflow-hidden font-display text-5xl text-ink/80 mx-auto sm:mx-0">
+          {!imgMissing ? (
+            <img
+              src="/dr-prachi.jpg"
+              alt="Dr. Prachi Khetan"
+              className="size-full object-cover"
+              onError={() => setImgMissing(true)}
+            />
+          ) : (
+            <span>PK</span>
+          )}
+        </div>
+        <div className="space-y-2 text-sm leading-relaxed">
+          <h2 className="font-display text-3xl font-semibold">
+            Dr. Prachi Khetan, BDS
+          </h2>
+          <p>
+            <b>Education:</b> BDS, RUHS Jaipur (Expected 2026, 70%) · HS,
+            Ramanujan Junior College, Nagaon (2020, 83%) · HSLC, St Basil&apos;s
+            Academy, Chaparmukh (2018, 91.17%)
+          </p>
+          <p>
+            <b>Languages:</b> English, Assamese, Hindi, Marwadi
+          </p>
+          <p>
+            <b>Skills:</b> {SKILLS}
+          </p>
+          <p>
+            <b>Highlights:</b> Fellowship in Implantology &amp; Impaction ·
+            Coltene Endodontics Workshop · CPR Workshop · Top-3 batch rank
+            across 4 BDS years · Oral health camps at Paathshala NGO &amp;
+            Saraswati Vidya Niketan School, Jaipur
+          </p>
+          <p>
+            <a
+              className="underline decoration-brass/60 hover:text-brass-dark"
+              href="mailto:dr.prachikhetan.bds18@gmail.com"
+            >
+              dr.prachikhetan.bds18@gmail.com
+            </a>
+          </p>
+        </div>
+      </section>
+
+      <Divider />
+
+      <Booking services={services} user={user} />
+
+      <Divider />
+
+      <Ask user={user} />
+
+      <footer className="mt-16 text-center text-xs opacity-60 space-y-1">
+        <p>© Khetan Dental Clinic · Raha, Nagaon, Assam 782103</p>
+        <p>
+          <Link href="/admin" className="underline hover:opacity-100">
+            Doctor Portal
+          </Link>
+        </p>
+      </footer>
+    </main>
+  );
+}
+
+function Booking({
+  services,
+  user,
+}: {
+  services: [string, string][];
+  user: User | null;
+}) {
+  const [minDate, setMinDate] = useState("");
+  const [f, setF] = useState({
+    name: "",
+    phone: "",
+    date: "",
+    service: SERVICES[0][0],
+    notes: "",
+    consent: false,
+  });
+  const [slots, setSlots] = useState<Slot[]>([]);
+  const [sel, setSel] = useState<Slot | null>(null);
+  const [msg, setMsg] = useState("");
+  const [wa, setWa] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    const today = getLocalTodayISO();
+    setMinDate(today);
+    setF((prev) => (prev.date ? prev : { ...prev, date: today }));
+  }, []);
+
+  useEffect(() => {
+    if (user?.displayName) {
+      setF((prev) => (prev.name ? prev : { ...prev, name: user.displayName || "" }));
+    }
+  }, [user]);
+
+  useEffect(() => {
+    setSel(null);
+    if (!f.date) {
+      setSlots([]);
+      return;
+    }
+    let active = true;
+    getOpenSlotsForDate(f.date)
+      .then((res) => {
+        if (active) setSlots(res);
+      })
+      .catch(() => {
+        if (active) setMsg("Could not load slots.");
+      });
+    return () => {
+      active = false;
+    };
+  }, [f.date]);
+
+  async function refreshSlots(date: string) {
+    try {
+      setSlots(await getOpenSlotsForDate(date));
+    } catch {
+      // ignore refresh error
+    }
+  }
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    setMsg("");
+    setWa("");
+    const name = clean(f.name, 80);
+    const phoneCheck = validateIndianPhone(f.phone);
+    if (phoneCheck.status !== "valid") {
+      return setMsg(phoneCheck.message || "Please enter a valid 10-digit mobile number.");
+    }
+    if (!name || !sel || !f.consent) {
+      return setMsg("Please complete name, time slot, and consent.");
+    }
+    const phone = phoneCheck.normalized;
+    setBusy(true);
+    try {
+      const id = await bookAppointment({
+        name,
+        phone,
+        date: f.date,
+        time: sel.time,
+        slotId: sel.id,
+        service: f.service,
+        notes: f.notes,
+      });
+      const text = `Khetan Dental Clinic booking\nID: ${id}\nName: ${name}\nPhone: ${phone}\nService: ${f.service}\nDate: ${f.date} at ${sel.time}`;
+      const url = `https://wa.me/${WA}?text=${encodeURIComponent(text)}`;
+      setWa(url);
+      setMsg(`Booked! ID ${id}`);
+      setSel(null);
+      setF((prev) => ({
+        ...prev,
+        name: "",
+        phone: "",
+        notes: "",
+        consent: false,
+      }));
+      await refreshSlots(f.date);
+    } catch (err: any) {
+      setMsg(
+        err?.message === "full"
+          ? "That slot just filled up — pick another."
+          : "Booking failed. Please try again or call us."
+      );
+      await refreshSlots(f.date);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section id="book">
+      <h2 className="font-display text-3xl font-semibold mb-4">
+        Book an appointment
+      </h2>
+      <form onSubmit={submit} className="card p-5 sm:p-6 grid gap-3.5">
+        <div className="grid sm:grid-cols-2 gap-3.5">
+          <input
+            className="inp"
+            placeholder="Full name"
+            maxLength={80}
+            value={f.name}
+            onChange={(e) => setF({ ...f, name: e.target.value })}
+            required
+          />
+          <PhoneInput
+            value={f.phone}
+            onChange={(phone) => setF({ ...f, phone })}
+            placeholder="Phone (10-digit mobile)"
+          />
+        </div>
+        <div className="grid sm:grid-cols-2 gap-3.5">
+          <select
+            className="inp"
+            value={f.service}
+            onChange={(e) => setF({ ...f, service: e.target.value })}
+          >
+            {services.map(([n]) => (
+              <option key={n}>{n}</option>
+            ))}
+          </select>
+          <input
+            className="inp"
+            type="date"
+            min={minDate}
+            value={f.date}
+            onChange={(e) => setF({ ...f, date: e.target.value })}
+            required
+          />
+        </div>
+        <div>
+          <p className="text-xs font-medium opacity-70 mb-2">
+            Available time slots
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {f.date && !slots.length && (
+              <span className="text-sm opacity-70">
+                No open slots on this date.
+              </span>
+            )}
+            {slots.map((s) => (
+              <button
+                type="button"
+                key={s.id}
+                className="pill"
+                aria-pressed={sel?.id === s.id}
+                onClick={() => setSel(s)}
+              >
+                {s.time} · {s.capacity - s.booked} left
+              </button>
+            ))}
+          </div>
+        </div>
+        <textarea
+          className="inp"
+          rows={3}
+          maxLength={500}
+          placeholder="Chief complaint / notes (optional)"
+          value={f.notes}
+          onChange={(e) => setF({ ...f, notes: e.target.value })}
+        />
+        <label className="text-sm flex gap-2 items-start cursor-pointer">
+          <input
+            type="checkbox"
+            className="mt-1 accent-[#B68D40]"
+            checked={f.consent}
+            onChange={(e) => setF({ ...f, consent: e.target.checked })}
+          />
+          <span>
+            I consent to the clinic storing these details to manage my
+            appointment.
+          </span>
+        </label>
+        <div className="flex items-center gap-3 flex-wrap">
+          <button className="cta w-fit" disabled={busy}>
+            {busy ? "Booking..." : "Confirm booking"}
+          </button>
+          {wa && (
+            <a
+              className="pill"
+              href={wa}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Send confirmation on WhatsApp
+            </a>
+          )}
+        </div>
+        {msg && (
+          <p
+            role="status"
+            className="text-sm rounded-xl bg-sage/50 px-3.5 py-2"
+          >
+            {msg}
+          </p>
+        )}
+      </form>
+    </section>
+  );
+}
+
+function Ask({ user }: { user: User | null }) {
+  const [q, setQ] = useState({ name: "", phone: "", question: "" });
+  const [m, setM] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (user?.displayName) {
+      setQ((prev) => (prev.name ? prev : { ...prev, name: user.displayName || "" }));
+    }
+  }, [user]);
+
+  async function send(e: React.FormEvent) {
+    e.preventDefault();
+    setM("");
+    const phoneCheck = validateIndianPhone(q.phone);
+    if (phoneCheck.status !== "valid") {
+      return setM(phoneCheck.message || "Please enter a valid 10-digit mobile number.");
+    }
+    setBusy(true);
+    try {
+      await submitQuery({ name: q.name, phone: phoneCheck.normalized, question: q.question });
+      setM("Sent. Dr. Prachi will review it.");
+      setQ({ name: "", phone: "", question: "" });
+    } catch {
+      setM("Could not send. Please check your details or call us.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section id="ask">
+      <h2 className="font-display text-3xl font-semibold mb-4">
+        Ask the Doctor
+      </h2>
+      <form onSubmit={send} className="card p-5 sm:p-6 grid gap-3.5">
+        <div className="grid sm:grid-cols-2 gap-3.5">
+          <input
+            className="inp"
+            placeholder="Name"
+            maxLength={80}
+            value={q.name}
+            onChange={(e) => setQ({ ...q, name: e.target.value })}
+            required
+          />
+          <PhoneInput
+            value={q.phone}
+            onChange={(phone) => setQ({ ...q, phone })}
+            placeholder="Phone (10-digit mobile)"
+          />
+        </div>
+        <textarea
+          className="inp"
+          rows={3}
+          maxLength={1000}
+          placeholder="Your question"
+          value={q.question}
+          onChange={(e) => setQ({ ...q, question: e.target.value })}
+          required
+        />
+        <div className="flex gap-3 flex-wrap items-center">
+          <button className="cta" disabled={busy}>
+            {busy ? "Sending..." : "Send query"}
+          </button>
+          <a
+            className="pill"
+            href={`https://wa.me/${WA}`}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            WhatsApp
+          </a>
+          <a className="pill" href="tel:+919101616156">
+            Call
+          </a>
+        </div>
+        {m && (
+          <p
+            role="status"
+            className="text-sm rounded-xl bg-sage/50 px-3.5 py-2"
+          >
+            {m}
+          </p>
+        )}
+      </form>
+    </section>
+  );
+}

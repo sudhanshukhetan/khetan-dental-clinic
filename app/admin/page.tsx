@@ -1,0 +1,595 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useState } from "react";
+import XrayAnalyzer from "@/components/XrayAnalyzer";
+import {
+  auth,
+  HOST_EMAIL,
+  IS_FIREBASE_CONFIGURED,
+  clean,
+  friendlyAuthError,
+  handleGoogleRedirect,
+  signInWithGoogle,
+} from "@/lib/firebase";
+import { onAuthStateChanged, signOut, type User } from "firebase/auth";
+import {
+  type Row,
+  subscribeCollection,
+  addSlot,
+  toggleSlotOpen,
+  removeSlot,
+  updateAppointment,
+  addMedicine,
+  updateMedicine,
+  seedDefaultServices,
+  updateService,
+  updateQuery,
+} from "@/lib/store";
+
+const useCol = (
+  name: "slots" | "appointments" | "medicines" | "services" | "queries",
+  order?: string
+) => {
+  const [rows, setRows] = useState<Row[]>([]);
+  useEffect(() => subscribeCollection(name, setRows, order), [name, order]);
+  return rows;
+};
+
+export default function Admin() {
+  const [state, setState] = useState<
+    "loading" | "out" | "denied" | "ok" | "local"
+  >(IS_FIREBASE_CONFIGURED ? "loading" : "out");
+  const [authEmail, setAuthEmail] = useState("");
+  const [authError, setAuthError] = useState("");
+  const [authBusy, setAuthBusy] = useState(false);
+
+  useEffect(() => {
+    if (!IS_FIREBASE_CONFIGURED) return;
+    handleGoogleRedirect().catch((err) => setAuthError(friendlyAuthError(err)));
+    return onAuthStateChanged(auth, async (u: User | null) => {
+      if (!u) {
+        setAuthEmail("");
+        return setState("out");
+      }
+      const t = await u.getIdTokenResult(true);
+      const ok =
+        u.email === HOST_EMAIL &&
+        u.emailVerified &&
+        t.signInProvider === "google.com";
+      if (!ok) {
+        await signOut(auth);
+        setAuthEmail("");
+        return setState("denied");
+      }
+      setAuthEmail(u.email || "");
+      setAuthError("");
+      setState("ok");
+    });
+  }, []);
+
+  async function doGoogleLogin() {
+    setAuthError("");
+    setAuthBusy(true);
+    try {
+      await signInWithGoogle();
+    } catch (err) {
+      setAuthError(friendlyAuthError(err));
+    } finally {
+      setAuthBusy(false);
+    }
+  }
+
+  if (state === "loading") {
+    return <p className="p-10 text-center opacity-70">Loading…</p>;
+  }
+
+  if (state === "denied") {
+    return (
+      <main className="p-10 text-center max-w-md mx-auto">
+        <h1 className="font-display text-3xl font-semibold">Access Denied</h1>
+        <p className="mt-2 text-sm opacity-80">
+          This Google account is not authorised to access the clinic dashboard.
+        </p>
+        <div className="mt-6 flex gap-3 justify-center">
+          <button className="cta" onClick={() => setState("out")}>
+            Back
+          </button>
+          <Link href="/" className="pill">
+            Website
+          </Link>
+        </div>
+      </main>
+    );
+  }
+
+  if (state === "out") {
+    return (
+      <main className="p-10 text-center max-w-lg mx-auto mt-12">
+        <div className="card p-8 space-y-4">
+          <p className="text-brass uppercase tracking-widest text-xs">
+            Khetan Dental Clinic
+          </p>
+          <h1 className="font-display text-4xl font-semibold">Doctor Portal</h1>
+
+          {IS_FIREBASE_CONFIGURED ? (
+            <div className="space-y-3">
+              <button
+                className="cta mt-2 w-full"
+                disabled={authBusy}
+                onClick={doGoogleLogin}
+              >
+                {authBusy ? "Opening Google Sign-In…" : "Sign in with Google"}
+              </button>
+              {authError && (
+                <p
+                  role="alert"
+                  className="text-xs rounded-xl border border-red-200 bg-red-50 p-3 text-red-700 text-left"
+                >
+                  {authError}
+                </p>
+              )}
+            </div>
+          ) : (
+            <div className="space-y-4 text-sm">
+              <div className="rounded-xl border border-amber-300/70 bg-amber-50 p-3.5 text-left text-amber-950">
+                <p className="font-medium">Local preview mode</p>
+                <p className="mt-1 text-xs leading-relaxed opacity-90">
+                  Firebase credentials are not configured in{" "}
+                  <code className="font-mono">.env.local</code>, so clinic data
+                  is stored locally in your browser. Configure Firebase before
+                  deploying to enable real Google Sign-In and Firestore security
+                  rules.
+                </p>
+              </div>
+              <button className="cta w-full" onClick={() => setState("local")}>
+                Open Local Preview Dashboard
+              </button>
+            </div>
+          )}
+
+          <div className="pt-2">
+            <Link href="/" className="text-xs underline opacity-70 hover:opacity-100">
+              ← Back to clinic website
+            </Link>
+          </div>
+        </div>
+      </main>
+    );
+  }
+
+  return (
+    <Dash
+      isLocal={state === "local"}
+      authEmail={authEmail}
+      onExit={() =>
+        state === "local" ? setState("out") : signOut(auth)
+      }
+    />
+  );
+}
+
+function Dash({
+  isLocal,
+  authEmail,
+  onExit,
+}: {
+  isLocal: boolean;
+  authEmail: string;
+  onExit: () => void;
+}) {
+  const tabs = [
+    "Slots",
+    "Appointments",
+    "Medicines",
+    "Services & Queries",
+    "AI X-Ray",
+  ] as const;
+  const [t, setT] = useState<(typeof tabs)[number]>("Slots");
+
+  return (
+    <main className="max-w-5xl mx-auto p-5 pb-16">
+      <div className="flex justify-between items-center gap-3 mb-4 flex-wrap">
+        <div>
+          <div className="flex items-center gap-2.5 flex-wrap">
+            <h1 className="font-display text-3xl font-semibold">
+              Clinic Dashboard
+            </h1>
+            <span className="rounded-full bg-sage px-2.5 py-0.5 text-[11px] font-medium">
+              {isLocal ? "Local Preview" : "Firebase Live"}
+            </span>
+          </div>
+          {authEmail && (
+            <p className="text-xs opacity-70">Signed in as {authEmail}</p>
+          )}
+          <Link href="/" className="text-xs underline opacity-70 hover:opacity-100">
+            ← View patient website
+          </Link>
+        </div>
+        <button className="pill" onClick={onExit}>
+          {isLocal ? "Lock preview" : "Sign out"}
+        </button>
+      </div>
+
+      <div className="flex gap-2 mb-5 flex-wrap">
+        {tabs.map((x) => (
+          <button
+            key={x}
+            className="pill"
+            aria-pressed={t === x}
+            onClick={() => setT(x)}
+          >
+            {x}
+          </button>
+        ))}
+      </div>
+
+      {t === "Slots" && <Slots />}
+      {t === "Appointments" && <Appts />}
+      {t === "Medicines" && <Meds />}
+      {t === "Services & Queries" && <SvcQ />}
+      {t === "AI X-Ray" && <XrayAnalyzer defaultView="doctor" compact />}
+    </main>
+  );
+}
+
+function Slots() {
+  const slots = useCol("slots", "date");
+  const [d, setD] = useState("");
+  const [tm, setTm] = useState("10:00");
+  const [cap, setCap] = useState(1);
+
+  return (
+    <div className="space-y-4">
+      <div className="card p-4 flex gap-2 flex-wrap items-center">
+        <input
+          type="date"
+          className="inp w-auto"
+          value={d}
+          onChange={(e) => setD(e.target.value)}
+        />
+        <input
+          type="time"
+          className="inp w-auto"
+          value={tm}
+          onChange={(e) => setTm(e.target.value)}
+        />
+        <input
+          type="number"
+          min={1}
+          className="inp w-24"
+          value={cap}
+          onChange={(e) => setCap(Math.max(1, +e.target.value || 1))}
+        />
+        <button
+          className="cta"
+          onClick={() => d && addSlot(d, tm, cap)}
+        >
+          Add slot
+        </button>
+      </div>
+
+      {!slots.length && (
+        <p className="text-sm opacity-70">No slots yet. Add one above.</p>
+      )}
+
+      <div className="grid gap-2">
+        {slots.map((s) => (
+          <div
+            key={s.id}
+            className="card p-3 flex justify-between items-center gap-2 flex-wrap"
+          >
+            <span className="text-sm">
+              <b>{s.date}</b> · {s.time} · {s.booked}/{s.capacity} booked{" "}
+              {!s.open && (
+                <span className="ml-1 rounded-full bg-amber-100 px-2 py-0.5 text-[11px] text-amber-900">
+                  Blocked
+                </span>
+              )}
+            </span>
+            <span className="flex gap-2">
+              <button
+                className="pill"
+                onClick={() => toggleSlotOpen(s.id, !s.open)}
+              >
+                {s.open ? "Block" : "Open"}
+              </button>
+              <button className="pill" onClick={() => removeSlot(s.id)}>
+                Delete
+              </button>
+            </span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function Appts() {
+  const a = useCol("appointments", "createdAt");
+  const [q, setQ] = useState("");
+  const list = [...a]
+    .reverse()
+    .filter((x) =>
+      `${x.name ?? ""} ${x.phone ?? ""} ${x.service ?? ""}`
+        .toLowerCase()
+        .includes(q.toLowerCase())
+    );
+
+  const csv = () => {
+    const esc = (v: any) =>
+      `"${String(v ?? "")
+        .replace(/"/g, '""')
+        .replace(/^([=+\-@])/, "'$1")}"`;
+    const rows = [
+      [
+        "ID",
+        "Name",
+        "Phone",
+        "Date",
+        "Time",
+        "Service",
+        "Status",
+        "Notes",
+        "Clinical",
+      ],
+      ...list.map((x) => [
+        x.id,
+        x.name,
+        x.phone,
+        x.date,
+        x.time,
+        x.service,
+        x.status,
+        x.notes,
+        x.clinical,
+      ]),
+    ];
+    const u = URL.createObjectURL(
+      new Blob([rows.map((r) => r.map(esc).join(",")).join("\n")], {
+        type: "text/csv",
+      })
+    );
+    Object.assign(document.createElement("a"), {
+      href: u,
+      download: "appointments.csv",
+    }).click();
+    URL.revokeObjectURL(u);
+  };
+
+  return (
+    <div className="space-y-3">
+      <div className="flex gap-2 flex-wrap sm:flex-nowrap">
+        <input
+          className="inp"
+          placeholder="Search patient / phone / service"
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+        />
+        <button className="pill whitespace-nowrap" onClick={csv}>
+          Export CSV
+        </button>
+      </div>
+
+      {!list.length && (
+        <p className="text-sm opacity-70">
+          No appointments yet. Book one from the homepage to test it.
+        </p>
+      )}
+
+      {list.map((x) => (
+        <div key={x.id} className="card p-4 space-y-2.5">
+          <div className="flex justify-between flex-wrap gap-2">
+            <b>
+              {x.name} · {x.phone}
+            </b>
+            <span className="text-sm opacity-80">
+              {x.date} {x.time}
+            </span>
+          </div>
+          <div className="text-sm">
+            {x.service}
+            {x.notes ? ` — ${x.notes}` : ""}
+          </div>
+          <div className="flex gap-2 flex-wrap">
+            {["Pending", "Confirmed", "Completed", "Cancelled"].map((s) => (
+              <button
+                key={s}
+                className="pill"
+                aria-pressed={x.status === s}
+                onClick={() => updateAppointment(x.id, { status: s })}
+              >
+                {s}
+              </button>
+            ))}
+          </div>
+          <textarea
+            className="inp"
+            rows={2}
+            placeholder="Clinical notes / visit history"
+            defaultValue={x.clinical}
+            onBlur={(e) =>
+              updateAppointment(x.id, {
+                clinical: clean(e.target.value, 2000),
+              })
+            }
+          />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function Meds() {
+  const m = useCol("medicines", "name");
+  const [n, setN] = useState("");
+  const [p, setP] = useState("");
+  const [s, setS] = useState("");
+
+  async function add() {
+    if (!n.trim()) return;
+    await addMedicine(n, Number(p) || 0, Number(s) || 0);
+    setN("");
+    setP("");
+    setS("");
+  }
+
+  return (
+    <div className="space-y-3">
+      <div className="card p-4 flex gap-2 flex-wrap items-center">
+        <input
+          className="inp sm:w-64"
+          placeholder="Medicine name"
+          value={n}
+          onChange={(e) => setN(e.target.value)}
+        />
+        <input
+          type="number"
+          className="inp w-28"
+          placeholder="₹ price"
+          value={p}
+          onChange={(e) => setP(e.target.value)}
+        />
+        <input
+          type="number"
+          className="inp w-28"
+          placeholder="Stock"
+          value={s}
+          onChange={(e) => setS(e.target.value)}
+        />
+        <button className="cta" onClick={add}>
+          Add
+        </button>
+      </div>
+
+      {!m.length && <p className="text-sm opacity-70">No medicines added.</p>}
+
+      {m.map((x) => (
+        <div
+          key={x.id}
+          className="card p-3 flex justify-between gap-2 items-center flex-wrap"
+        >
+          <span className="text-sm">
+            <b>{x.name}</b> · ₹{x.price} · stock {x.stock}{" "}
+            {x.stock <= 5 && (
+              <b className="text-red-700 text-xs ml-1">LOW</b>
+            )}
+            {!x.available && (
+              <span className="ml-2 text-xs opacity-60">(Hidden)</span>
+            )}
+          </span>
+          <span className="flex gap-2">
+            <button
+              className="pill"
+              onClick={() => updateMedicine(x.id, { stock: x.stock + 10 })}
+            >
+              +10
+            </button>
+            <button
+              className="pill"
+              onClick={() => {
+                const v = prompt("New price", String(x.price));
+                if (v !== null && !Number.isNaN(+v)) {
+                  updateMedicine(x.id, { price: +v });
+                }
+              }}
+            >
+              Price
+            </button>
+            <button
+              className="pill"
+              onClick={() =>
+                updateMedicine(x.id, { available: !x.available })
+              }
+            >
+              {x.available ? "Hide" : "Show"}
+            </button>
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function SvcQ() {
+  const sv = useCol("services");
+  const qs = useCol("queries", "createdAt");
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h2 className="font-display text-2xl font-semibold mb-2">Services</h2>
+        {!sv.length && (
+          <button className="cta" onClick={() => seedDefaultServices()}>
+            Seed default services
+          </button>
+        )}
+        <div className="space-y-2">
+          {sv.map((x) => (
+            <div key={x.id} className="card p-3 flex gap-3 items-center">
+              <span className="flex-1 text-sm">{x.name}</span>
+              <input
+                className="inp w-44"
+                defaultValue={x.fee}
+                onBlur={(e) => updateService(x.id, e.target.value)}
+              />
+            </div>
+          ))}
+        </div>
+      </div>
+
+      <div>
+        <h2 className="font-display text-2xl font-semibold mb-2">
+          Patient queries
+        </h2>
+        {!qs.length && (
+          <p className="text-sm opacity-70">
+            No queries yet. Submit one from the Ask the Doctor form on the
+            homepage.
+          </p>
+        )}
+        <div className="space-y-3">
+          {[...qs].reverse().map((x) => (
+            <div key={x.id} className="card p-4 space-y-2.5">
+              <b>
+                {x.name} · {x.phone}
+              </b>
+              <p className="text-sm">{x.question}</p>
+              <textarea
+                className="inp"
+                rows={2}
+                placeholder="Reply note"
+                defaultValue={x.reply}
+                onBlur={(e) =>
+                  updateQuery(x.id, { reply: clean(e.target.value, 1000) })
+                }
+              />
+              <div className="flex gap-2 flex-wrap">
+                <button
+                  className="pill"
+                  onClick={() =>
+                    updateQuery(x.id, {
+                      status: x.status === "Replied" ? "New" : "Replied",
+                    })
+                  }
+                >
+                  {x.status}
+                </button>
+                <a
+                  className="pill"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  href={`https://wa.me/91${x.phone}?text=${encodeURIComponent(
+                    x.reply ?? ""
+                  )}`}
+                >
+                  Reply on WhatsApp
+                </a>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}

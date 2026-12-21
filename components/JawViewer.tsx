@@ -1,0 +1,1417 @@
+"use client";
+
+import { Canvas, useFrame, useThree } from "@react-three/fiber";
+import { ContactShadows, Environment, Lightformer, OrbitControls, useGLTF } from "@react-three/drei";
+import * as THREE from "three";
+import React, { Component, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { TYPE, ISS, uni } from "@/lib/teethData";
+import {
+  TOOTH_DIM,
+  type ToothDim,
+  buildPulpCanalGeometry,
+  buildSculptedGumGeometry,
+  getCrownGeometry,
+  getDentalTextures,
+  getRootGeometries,
+  getRootSpecs,
+} from "@/lib/toothGeometry";
+
+/* ---------- jaw arch layout ---------- */
+type Fx = {
+  opacity?: number;
+  tiltX?: number;
+  rotY?: number;
+  shiftZ?: number;
+  stain?: boolean;
+  dead?: boolean;
+  worn?: boolean;
+  abraded?: boolean;
+};
+
+const A = 4.75,
+  B = 4.45,
+  LOWER = 0.935;
+const UPPER_ORDER = [18, 17, 16, 15, 14, 13, 12, 11, 21, 22, 23, 24, 25, 26, 27, 28];
+const LOWER_ORDER = [48, 47, 46, 45, 44, 43, 42, 41, 31, 32, 33, 34, 35, 36, 37, 38];
+const ALL_TEETH = [...UPPER_ORDER, ...LOWER_ORDER];
+
+const LAYOUT: Record<number, { x: number; z: number; ry: number }> = (() => {
+  const N = 500;
+  const pts: { th: number; s: number }[] = [];
+  let s = 0,
+    px = 0,
+    pz = 0;
+  for (let i = 0; i <= N; i++) {
+    const th = -Math.PI / 2 + (Math.PI * i) / N;
+    const x = A * Math.sin(th);
+    const z = B * Math.cos(th);
+    if (i) s += Math.hypot(x - px, z - pz);
+    pts.push({ th, s });
+    px = x;
+    pz = z;
+  }
+  const mid = pts[N / 2].s;
+  const at = (sv: number) => {
+    let lo = 0,
+      hi = N;
+    while (hi - lo > 1) {
+      const m = (lo + hi) >> 1;
+      if (pts[m].s < sv) lo = m;
+      else hi = m;
+    }
+    const a = pts[lo],
+      b = pts[hi];
+    const t = Math.min(1, Math.max(0, (sv - a.s) / (b.s - a.s || 1)));
+    return a.th + (b.th - a.th) * t;
+  };
+  const out: Record<number, { x: number; z: number; ry: number }> = {};
+  const side = (codes: number[], dir: number) => {
+    let off = 0;
+    codes.forEach((f) => {
+      const w = TOOTH_DIM[f % 10].w;
+      const th = at(mid + dir * (off + w / 2));
+      off += w + 0.035;
+      out[f] = {
+        x: A * Math.sin(th),
+        z: B * Math.cos(th) - 1.9,
+        ry: Math.atan2(B * Math.sin(th), A * Math.cos(th)),
+      };
+    });
+  };
+  [1, 4].forEach((q) => side([1, 2, 3, 4, 5, 6, 7, 8].map((n) => q * 10 + n), -1));
+  [2, 3].forEach((q) => side([1, 2, 3, 4, 5, 6, 7, 8].map((n) => q * 10 + n), 1));
+  return out;
+})();
+
+// Slight natural bite gap so crowns meet cleanly with subtle overjet feel
+const gumY = (f: number) => (f < 30 ? 1 : -1) * (TOOTH_DIM[f % 10].h + 0.16);
+
+const toothWorldPos = (f: number): THREE.Vector3 => {
+  const sc = f < 30 ? 1 : LOWER;
+  const L = LAYOUT[f];
+  const d = TOOTH_DIM[f % 10];
+  const crownMidY = gumY(f) + (f < 30 ? -1 : 1) * (d.h * 0.45);
+  return new THREE.Vector3(L.x * sc, crownMidY, L.z * sc);
+};
+
+/* Issue -> physical modification on the tooth itself */
+const MOD: Record<string, Fx> = {
+  pulp: { opacity: 0.34 },
+  abscess: { opacity: 0.62 },
+  cyst: { opacity: 0.6 },
+  impact: { tiltX: 0.58, opacity: 0.88 },
+  crowd: { rotY: 0.68, shiftZ: 0.36 },
+  disc: { stain: true },
+  trauma: { dead: false },
+  wear: { worn: true },
+  abras: { abraded: true },
+  missing: { opacity: 0.13 },
+};
+
+const DEEP_ISSUES = new Set(["pulp", "abscess", "cyst", "impact"]);
+
+/* ---------- ErrorBoundary for WebGL ---------- */
+class CanvasErrorBoundary extends Component<
+  { children: React.ReactNode },
+  { hasError: boolean }
+> {
+  state = { hasError: false };
+  static getDerivedStateFromError() {
+    return { hasError: true };
+  }
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="h-full grid place-items-center p-6 text-center text-sm opacity-80">
+          <div>
+            <p className="font-display text-xl mb-1">3D view unavailable</p>
+            <p>WebGL could not start on this browser. Try hardware acceleration or another browser.</p>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
+/* ---------- Realistic PBR Issue Overlays ---------- */
+function FxMesh({
+  k,
+  d,
+  toothType,
+  up,
+}: {
+  k: string;
+  d: ToothDim;
+  toothType: number;
+  up: boolean;
+}) {
+  const rootSpecs = useMemo(() => getRootSpecs(toothType, up, d.rl), [toothType, up, d.rl]);
+  const pulpGeos = useMemo(
+    () => (k === "pulp" ? rootSpecs.map((s) => buildPulpCanalGeometry(s, d.h)) : []),
+    [k, rootSpecs, d.h]
+  );
+
+  useEffect(() => {
+    return () => {
+      pulpGeos.forEach((g) => g.dispose());
+    };
+  }, [pulpGeos]);
+
+  switch (k) {
+    case "decay":
+      return (
+        <group>
+          {/* Demineralized chalky white halo on occlusal/incisal surface */}
+          <mesh position={[0, d.h * 0.94, 0]} scale={[1.35, 0.35, 1.35]}>
+            <sphereGeometry args={[d.w * 0.24, 20, 14]} />
+            <meshStandardMaterial color="#DFDCD2" roughness={0.95} transparent opacity={0.85} />
+          </mesh>
+          {/* Deep dark carious pit */}
+          <mesh position={[0.02, d.h * 0.92, 0.01]} scale={[1.15, 0.45, 1.05]}>
+            <sphereGeometry args={[d.w * 0.17, 20, 14]} />
+            <meshStandardMaterial color="#231208" roughness={0.9} />
+          </mesh>
+          {/* Secondary proximal brown caries near contact */}
+          <mesh position={[d.w * 0.46, d.h * 0.56, d.d * 0.08]} scale={[0.65, 1.15, 0.95]}>
+            <sphereGeometry args={[0.13, 16, 12]} />
+            <meshStandardMaterial color="#4A270F" roughness={0.85} />
+          </mesh>
+          <mesh position={[-d.w * 0.42, d.h * 0.36, d.d * 0.26]} scale={[0.75, 0.9, 0.8]}>
+            <sphereGeometry args={[0.09, 14, 12]} />
+            <meshStandardMaterial color="#5E3314" roughness={0.85} />
+          </mesh>
+        </group>
+      );
+
+    case "pulp":
+      return (
+        <group>
+          {/* Inflamed coronal pulp chamber */}
+          <mesh position={[0, d.h * 0.38, 0]} scale={[d.w * 0.34, d.h * 0.3, d.d * 0.32]}>
+            <sphereGeometry args={[1, 20, 16]} />
+            <meshStandardMaterial
+              color="#D92626"
+              emissive="#FF3B30"
+              emissiveIntensity={1.1}
+              roughness={0.35}
+            />
+          </mesh>
+          {/* Branching root canals down every anatomical root */}
+          {pulpGeos.map((g, i) => (
+            <mesh key={i} geometry={g}>
+              <meshStandardMaterial
+                color="#E53935"
+                emissive="#FF3B30"
+                emissiveIntensity={1.0}
+                roughness={0.3}
+              />
+            </mesh>
+          ))}
+        </group>
+      );
+
+    case "abscess": {
+      const target = rootSpecs[0];
+      const apexX = target.x + target.bendX;
+      const apexZ = target.z + target.bendZ;
+      return (
+        <group>
+          {/* Periapical pus pocket right at the anatomical root tip */}
+          <mesh position={[apexX, -target.len - 0.04, apexZ]}>
+            <sphereGeometry args={[0.32, 22, 18]} />
+            <meshStandardMaterial
+              color="#F0CA4D"
+              emissive="#D9A021"
+              emissiveIntensity={0.45}
+              roughness={0.4}
+              transparent
+              opacity={0.94}
+            />
+          </mesh>
+          {/* Soft inflamed radiolucent halo */}
+          <mesh position={[apexX, -target.len - 0.04, apexZ]}>
+            <sphereGeometry args={[0.45, 22, 18]} />
+            <meshStandardMaterial
+              color="#E04842"
+              emissive="#C9302C"
+              emissiveIntensity={0.3}
+              transparent
+              opacity={0.32}
+            />
+          </mesh>
+          {/* External gumboil (parulis) on labial gingiva */}
+          <mesh position={[0, -0.18, d.d * 0.62]} scale={[1.1, 0.9, 0.72]}>
+            <sphereGeometry args={[0.22, 18, 14]} />
+            <meshStandardMaterial
+              color="#D43F3A"
+              emissive="#A82420"
+              emissiveIntensity={0.25}
+              roughness={0.35}
+            />
+          </mesh>
+        </group>
+      );
+    }
+
+    case "crack":
+    case "trauma":
+      return (
+        <group>
+          {/* Jagged vertical enamel fracture line */}
+          <mesh position={[0.02, d.h * 0.62, d.d * 0.45]} rotation={[0.08, 0, 0.22]}>
+            <boxGeometry args={[0.026, d.h * 0.56, 0.03]} />
+            <meshStandardMaterial color="#24150A" roughness={0.9} />
+          </mesh>
+          <mesh position={[-0.08, d.h * 0.36, d.d * 0.49]} rotation={[0.06, 0, -0.34]}>
+            <boxGeometry args={[0.02, d.h * 0.34, 0.025]} />
+            <meshStandardMaterial color="#24150A" roughness={0.9} />
+          </mesh>
+          <mesh position={[0.14, d.h * 0.66, d.d * 0.42]} rotation={[0.1, 0, -0.52]}>
+            <boxGeometry args={[0.018, d.h * 0.26, 0.024]} />
+            <meshStandardMaterial color="#3B2313" roughness={0.9} />
+          </mesh>
+          {k === "trauma" && (
+            <>
+              {/* Chipped broken enamel fragment floating just off the edge */}
+              <mesh
+                position={[d.w * 0.42, d.h * 1.12, d.d * 0.34]}
+                rotation={[0.45, 0.35, -0.3]}
+              >
+                <dodecahedronGeometry args={[0.18, 0]} />
+                <meshPhysicalMaterial
+                  color="#F5EFE3"
+                  roughness={0.2}
+                  clearcoat={0.9}
+                />
+              </mesh>
+              {/* Faint dark exposed dentin edge */}
+              <mesh position={[d.w * 0.26, d.h * 0.9, d.d * 0.14]} scale={[1.1, 0.35, 0.8]}>
+                <sphereGeometry args={[0.12, 12, 10]} />
+                <meshStandardMaterial color="#D6BA7C" roughness={0.75} />
+              </mesh>
+            </>
+          )}
+        </group>
+      );
+
+    case "gum":
+      return (
+        <group rotation={[Math.PI / 2, 0, 0]}>
+          {/* Swollen reddened inflamed gingival margin */}
+          <mesh position={[0, 0, 0.02]}>
+            <torusGeometry args={[Math.max(d.w, d.d) * 0.5, 0.115, 16, 40]} />
+            <meshStandardMaterial
+              color="#C72B31"
+              emissive="#8F161B"
+              emissiveIntensity={0.22}
+              roughness={0.4}
+            />
+          </mesh>
+          {/* Yellowish-tan tartar / calculus band along CEJ */}
+          <mesh position={[0, 0, -0.14]}>
+            <torusGeometry args={[Math.max(d.w, d.d) * 0.45, 0.072, 12, 36]} />
+            <meshStandardMaterial color="#C5AB63" roughness={0.9} />
+          </mesh>
+          {/* Recessed dark periodontal pocket shadow */}
+          <mesh position={[0, 0, 0.14]}>
+            <torusGeometry args={[Math.max(d.w, d.d) * 0.46, 0.032, 8, 32]} />
+            <meshStandardMaterial color="#75171B" roughness={0.9} />
+          </mesh>
+        </group>
+      );
+
+    case "impact":
+      return (
+        <mesh position={[0, d.h * 0.52, 0]} scale={[d.w * 0.78, d.h * 0.68, d.d * 0.78]}>
+          <sphereGeometry args={[1, 24, 18]} />
+          <meshStandardMaterial
+            color="#E38A92"
+            roughness={0.5}
+            transparent
+            opacity={0.48}
+          />
+        </mesh>
+      );
+
+    case "peri":
+      return (
+        <group>
+          {/* Swollen red operculum gum flap covering distal half of wisdom crown */}
+          <mesh
+            position={[0.04, d.h * 0.76, -d.d * 0.24]}
+            scale={[d.w * 0.6, d.h * 0.46, d.d * 0.48]}
+          >
+            <sphereGeometry args={[1, 22, 16]} />
+            <meshStandardMaterial
+              color="#C93B46"
+              emissive="#8F1B25"
+              emissiveIntensity={0.22}
+              roughness={0.42}
+              transparent
+              opacity={0.9}
+            />
+          </mesh>
+          {/* Trapped plaque/debris edge */}
+          <mesh position={[0, d.h * 0.78, 0.08]} scale={[0.9, 0.35, 0.4]}>
+            <sphereGeometry args={[0.14, 12, 10]} />
+            <meshStandardMaterial color="#DDD29B" roughness={0.95} />
+          </mesh>
+        </group>
+      );
+
+    case "cyst": {
+      const target = rootSpecs[0];
+      return (
+        <mesh position={[target.x + target.bendX, -target.len * 0.85, target.z + target.bendZ]}>
+          <sphereGeometry args={[0.56, 26, 20]} />
+          <meshPhysicalMaterial
+            color="#6FB2E6"
+            emissive="#3A79B0"
+            emissiveIntensity={0.2}
+            roughness={0.18}
+            clearcoat={0.9}
+            transparent
+            opacity={0.46}
+          />
+        </mesh>
+      );
+    }
+
+    case "abras":
+      return (
+        <group>
+          {/* Exposed warm amber dentin inside the carved cervical V-notch */}
+          <mesh position={[0, d.h * 0.18, d.d * 0.38]} scale={[d.w * 0.38, 0.075, 0.1]}>
+            <sphereGeometry args={[1, 18, 12]} />
+            <meshStandardMaterial color="#B58434" roughness={0.75} />
+          </mesh>
+          <mesh position={[0, d.h * 0.18, d.d * 0.42]} scale={[d.w * 0.33, 0.032, 0.045]}>
+            <sphereGeometry args={[1, 16, 10]} />
+            <meshStandardMaterial color="#6B4616" roughness={0.9} />
+          </mesh>
+        </group>
+      );
+
+    default:
+      return null;
+  }
+}
+
+/* Simple flat exposed-dentin facet for worn crown */
+function WearPatch({ d, k }: { d: ToothDim; k: number }) {
+  const sx = k <= 2 ? d.w * 0.36 : d.w * 0.28;
+  const sz = k <= 2 ? d.d * 0.14 : d.d * 0.28;
+  return (
+    <mesh position={[0, d.h * 0.78 + 0.008, 0]} scale={[sx, 0.018, sz]}>
+      <sphereGeometry args={[1, 20, 12]} />
+      <meshStandardMaterial color="#C89E4C" roughness={0.7} />
+    </mesh>
+  );
+}
+
+/* ---------- Individual Anatomical Tooth ---------- */
+function AnatomicalTooth({
+  f,
+  sel,
+  dimmed = false,
+  issue,
+  xrayEnamel = false,
+  onPick,
+  isolated = false,
+}: {
+  f: number;
+  sel: boolean;
+  dimmed?: boolean;
+  issue: string | null;
+  xrayEnamel?: boolean;
+  onPick?: (f: number) => void;
+  isolated?: boolean;
+}) {
+  const k = f % 10;
+  const d = TOOTH_DIM[k];
+  const up = f < 30;
+  const L = LAYOUT[f];
+  const sc = up ? 1 : LOWER;
+  const fx: Fx = sel && issue ? MOD[issue] ?? {} : {};
+
+  const tex = useMemo(() => getDentalTextures(), []);
+  const crownGeo = useMemo(
+    () => getCrownGeometry(k, !!fx.worn, !!fx.abraded),
+    [k, fx.worn, fx.abraded]
+  );
+  const rootGeos = useMemo(() => getRootGeometries(k, up, d.rl), [k, up, d.rl]);
+
+  const effectiveOpacity = xrayEnamel
+    ? Math.min(fx.opacity ?? 1, 0.34)
+    : dimmed
+      ? 0.55
+      : fx.opacity ?? 1;
+
+  const isTranslucent = effectiveOpacity < 0.99;
+
+  const enamelMap = fx.stain
+    ? tex?.enamelStainMap
+    : fx.dead
+      ? tex?.enamelDeadMap
+      : tex?.enamelMap;
+
+  const toothBody = (
+    <group rotation={[fx.tiltX ?? 0, fx.rotY ?? 0, 0]} position={[0, 0, fx.shiftZ ?? 0]}>
+      {/* Sculpted Anatomical Crown */}
+      <mesh
+        geometry={crownGeo}
+        castShadow
+        receiveShadow
+        onClick={
+          onPick
+            ? (e) => {
+                e.stopPropagation();
+                onPick(f);
+              }
+            : undefined
+        }
+        onPointerOver={onPick ? () => (document.body.style.cursor = "pointer") : undefined}
+        onPointerOut={onPick ? () => (document.body.style.cursor = "") : undefined}
+      >
+        <meshPhysicalMaterial
+          color={fx.stain || fx.dead ? "#FFFFFF" : "#FFFDF8"}
+          map={enamelMap ?? null}
+          bumpMap={tex?.enamelBump ?? null}
+          bumpScale={0.014}
+          roughness={fx.stain ? 0.42 : 0.16}
+          metalness={0.02}
+          clearcoat={fx.stain ? 0.45 : 1.0}
+          clearcoatRoughness={0.14}
+          reflectivity={0.9}
+          transparent={isTranslucent}
+          opacity={effectiveOpacity}
+          depthWrite={!isTranslucent || effectiveOpacity > 0.7}
+          emissive={sel && !isolated ? "#B68D40" : "#000000"}
+          emissiveIntensity={sel && !isolated ? 0.24 : 0}
+        />
+      </mesh>
+
+      {/* Worn exposed dentin strip */}
+      {sel && issue === "wear" && <WearPatch d={d} k={k} />}
+
+      {/* Sculpted Curved Dentin Roots */}
+      {rootGeos.map((rGeo, i) => (
+        <mesh
+          key={i}
+          geometry={rGeo}
+          castShadow={isolated}
+          onClick={
+            onPick
+              ? (e) => {
+                  e.stopPropagation();
+                  onPick(f);
+                }
+              : undefined
+          }
+        >
+          <meshStandardMaterial
+            color="#EAD9B3"
+            map={tex?.dentinMap ?? null}
+            roughness={0.68}
+            transparent={effectiveOpacity < 0.99}
+            opacity={
+              issue === "pulp" || xrayEnamel
+                ? 0.28
+                : issue === "missing"
+                  ? 0.1
+                  : Math.max(0.55, effectiveOpacity)
+            }
+          />
+        </mesh>
+      ))}
+
+      {/* Subtle golden brass selection ring around the CEJ inside Full Jaw mode */}
+      {sel && !isolated && (
+        <mesh rotation={[Math.PI / 2, 0, 0]} position={[0, 0.02, 0]}>
+          <torusGeometry args={[Math.max(d.w, d.d) * 0.56, 0.032, 10, 36]} />
+          <meshStandardMaterial
+            color="#C9A24B"
+            emissive="#B68D40"
+            emissiveIntensity={0.65}
+            roughness={0.25}
+          />
+        </mesh>
+      )}
+
+      {/* Healthy internal faint pulp preview when Inspect X-Ray is on with no active issue */}
+      {isolated && xrayEnamel && !issue && (
+        <InternalHealthyPulp k={k} up={up} d={d} />
+      )}
+
+      {/* Condition 3D Overlay */}
+      {sel && issue && issue !== "wear" && (
+        <FxMesh k={issue} d={d} toothType={k} up={up} />
+      )}
+    </group>
+  );
+
+  if (isolated) {
+    // Centered upright close-up view for inspecting individual tooth + roots
+    const offsetY = (d.rl * 0.36 - d.h * 0.42);
+    return (
+      <group scale={2.85} position={[0, offsetY * 2.85, 0]}>
+        {toothBody}
+      </group>
+    );
+  }
+
+  return (
+    <group
+      position={[L.x * sc, gumY(f), L.z * sc]}
+      rotation={[0, L.ry, 0]}
+    >
+      <group rotation={[0, 0, up ? Math.PI : 0]}>{toothBody}</group>
+    </group>
+  );
+}
+
+function InternalHealthyPulp({ k, up, d }: { k: number; up: boolean; d: ToothDim }) {
+  const rootSpecs = useMemo(() => getRootSpecs(k, up, d.rl), [k, up, d.rl]);
+  const canals = useMemo(
+    () => rootSpecs.map((s) => buildPulpCanalGeometry(s, d.h)),
+    [rootSpecs, d.h]
+  );
+  useEffect(() => () => canals.forEach((g) => g.dispose()), [canals]);
+  return (
+    <group>
+      <mesh position={[0, d.h * 0.36, 0]} scale={[d.w * 0.3, d.h * 0.25, d.d * 0.28]}>
+        <sphereGeometry args={[1, 18, 14]} />
+        <meshStandardMaterial color="#E68A96" emissive="#C45C6C" emissiveIntensity={0.35} roughness={0.4} />
+      </mesh>
+      {canals.map((g, i) => (
+        <mesh key={i} geometry={g}>
+          <meshStandardMaterial color="#E68A96" emissive="#C45C6C" emissiveIntensity={0.35} roughness={0.4} />
+        </mesh>
+      ))}
+    </group>
+  );
+}
+
+/* ---------- Sculpted Scalloped Gingiva (Gums) ---------- */
+function SculptedGum({
+  order,
+  up,
+  xray,
+  onPick,
+}: {
+  order: number[];
+  up: boolean;
+  xray: boolean;
+  onPick: (f: number) => void;
+}) {
+  const sc = up ? 1 : LOWER;
+  const dir = up ? 1 : -1;
+  const tex = useMemo(() => getDentalTextures(), []);
+
+  const geo = useMemo(() => {
+    const p = order.map(
+      (f) => new THREE.Vector3(LAYOUT[f].x * sc, gumY(f) + dir * 0.44, LAYOUT[f].z * sc)
+    );
+    const first = p[0].clone();
+    const last = p[p.length - 1].clone();
+    first.x -= 0.55;
+    first.z -= 0.55;
+    last.x += 0.55;
+    last.z -= 0.55;
+    return buildSculptedGumGeometry([first, ...p, last], up);
+  }, [order, sc, dir, up]);
+
+  useEffect(() => () => geo.dispose(), [geo]);
+
+  return (
+    <group>
+      <mesh
+        geometry={geo}
+        receiveShadow
+        castShadow
+        onClick={(e) => {
+          e.stopPropagation();
+          let best = order[0];
+          let bd = Infinity;
+          order.forEach((f) => {
+            const dx = LAYOUT[f].x * sc - e.point.x;
+            const dz = LAYOUT[f].z * sc - e.point.z;
+            const dd = dx * dx + dz * dz;
+            if (dd < bd) {
+              bd = dd;
+              best = f;
+            }
+          });
+          onPick(best);
+        }}
+        onPointerOver={() => (document.body.style.cursor = "pointer")}
+        onPointerOut={() => (document.body.style.cursor = "")}
+      >
+        <meshPhysicalMaterial
+          color="#E5838E"
+          map={tex?.gumMap ?? null}
+          bumpMap={tex?.gumBump ?? null}
+          bumpScale={0.025}
+          roughness={0.38}
+          clearcoat={0.55}
+          clearcoatRoughness={0.35}
+          transparent={xray}
+          opacity={xray ? 0.28 : 1}
+          depthWrite={!xray}
+        />
+      </mesh>
+    </group>
+  );
+}
+
+/* ---------- Optional Custom GLB Model Support ---------- */
+const fdiOf = (o: THREE.Object3D | null): number | null => {
+  for (; o; o = o.parent) {
+    const m = o.name.match(/(?:^|[^0-9])([1-4][1-8])(?:[^0-9]|$)/);
+    if (m) return +m[1];
+  }
+  return null;
+};
+
+function ModelJaw({
+  url,
+  sel,
+  issue,
+  onPick,
+}: {
+  url: string;
+  sel: number | null;
+  issue: string | null;
+  onPick: (f: number) => void;
+}) {
+  const { scene } = useGLTF(url);
+  const { wrap, teeth } = useMemo(() => {
+    const c = scene.clone(true);
+    c.traverse((o: any) => {
+      if (o.isMesh) {
+        o.material = o.material.clone();
+        o.userData.c0 = o.material.color?.clone();
+      }
+    });
+    const box = new THREE.Box3().setFromObject(c);
+    const size = box.getSize(new THREE.Vector3());
+    const ctr = box.getCenter(new THREE.Vector3());
+    c.position.sub(ctr);
+    const wrap = new THREE.Group();
+    wrap.add(c);
+    wrap.scale.setScalar(11 / Math.max(size.x, size.y, size.z));
+    wrap.updateMatrixWorld(true);
+    const teeth: Record<number, { meshes: any[]; box: THREE.Box3 }> = {};
+    c.traverse((o: any) => {
+      if (o.isMesh) {
+        const f = fdiOf(o);
+        if (f) (teeth[f] ??= { meshes: [], box: new THREE.Box3() }).meshes.push(o);
+      }
+    });
+    Object.values(teeth).forEach((t) => t.meshes.forEach((m) => t.box.expandByObject(m)));
+    return { wrap, teeth };
+  }, [scene]);
+
+  useEffect(() => {
+    Object.entries(teeth).forEach(([f, t]) =>
+      t.meshes.forEach((m) => {
+        const s = +f === sel;
+        const fx = s && issue ? MOD[issue] ?? {} : {};
+        m.material.emissive?.set(s ? "#B68D40" : "#000000");
+        if (m.material.emissiveIntensity !== undefined)
+          m.material.emissiveIntensity = s ? 0.35 : 0;
+        if (m.userData.c0) m.material.color.copy(m.userData.c0);
+        m.material.transparent = (fx.opacity ?? 1) < 1;
+        m.material.opacity = fx.opacity ?? 1;
+        m.material.needsUpdate = true;
+      })
+    );
+  }, [sel, issue, teeth]);
+
+  const t = sel ? teeth[sel] : null;
+  let ov = null;
+  if (t && issue && issue !== "wear") {
+    const s = t.box.getSize(new THREE.Vector3());
+    const c = t.box.getCenter(new THREE.Vector3());
+    const up = sel! < 30;
+    const d: ToothDim = { w: s.x * 0.8, d: s.z * 0.8, h: s.y * 0.5, rl: s.y * 0.5 };
+    ov = (
+      <group
+        position={[c.x, c.y - (up ? -1 : 1) * s.y * 0.15, c.z]}
+        rotation={[0, 0, up ? Math.PI : 0]}
+      >
+        <FxMesh k={issue} d={d} toothType={sel! % 10} up={up} />
+      </group>
+    );
+  }
+  return (
+    <>
+      <primitive
+        object={wrap}
+        onClick={(e: any) => {
+          e.stopPropagation();
+          const f = fdiOf(e.object);
+          if (f) onPick(f);
+        }}
+      />
+      {ov}
+    </>
+  );
+}
+
+/* ---------- Smooth Camera Rig ---------- */
+type CameraGoal = { pos: THREE.Vector3; target: THREE.Vector3 } | null;
+
+function CameraRig({
+  controlsRef,
+  goal,
+  onGoalReached,
+}: {
+  controlsRef: React.MutableRefObject<any>;
+  goal: CameraGoal;
+  onGoalReached: () => void;
+}) {
+  const { camera } = useThree();
+
+  useFrame((_, delta) => {
+    if (!goal || !controlsRef.current) return;
+    const alpha = 1 - Math.exp(-5.5 * Math.min(delta, 0.05));
+    camera.position.lerp(goal.pos, alpha);
+    controlsRef.current.target.lerp(goal.target, alpha);
+    controlsRef.current.update();
+
+    if (
+      camera.position.distanceTo(goal.pos) < 0.05 &&
+      controlsRef.current.target.distanceTo(goal.target) < 0.05
+    ) {
+      camera.position.copy(goal.pos);
+      controlsRef.current.target.copy(goal.target);
+      controlsRef.current.update();
+      onGoalReached();
+    }
+  });
+
+  return null;
+}
+
+/* ---------- Main 3D Scene ---------- */
+function Scene({
+  mode,
+  sel,
+  issue,
+  xray,
+  onPick,
+  spinAt,
+  onSpinEnd,
+  auto,
+  model,
+  controlsRef,
+  cameraGoal,
+  clearGoal,
+}: {
+  mode: "jaw" | "inspect";
+  sel: number | null;
+  issue: string | null;
+  xray: boolean;
+  onPick: (f: number) => void;
+  spinAt: number | null;
+  onSpinEnd: () => void;
+  auto: boolean;
+  model: string | null;
+  controlsRef: React.MutableRefObject<any>;
+  cameraGoal: CameraGoal;
+  clearGoal: () => void;
+}) {
+  const g = useRef<THREE.Group>(null);
+  const effectiveXray = xray || (!!issue && DEEP_ISSUES.has(issue));
+
+  useFrame(() => {
+    if (!g.current) return;
+    if (spinAt) {
+      const t = Math.min(1, (performance.now() - spinAt) / 6000);
+      const e = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+      g.current.rotation.y = e * Math.PI * 2;
+      if (t >= 1) {
+        g.current.rotation.y = 0;
+        onSpinEnd();
+      }
+    }
+  });
+
+  return (
+    <>
+      {/* Realistic studio dental softbox lighting (procedural, works offline) */}
+      <Environment resolution={256} frames={1}>
+        <Lightformer
+          form="rect"
+          intensity={2.4}
+          position={[0, 7, 6]}
+          scale={[14, 6, 1]}
+          color="#FFFFFF"
+        />
+        <Lightformer
+          form="rect"
+          intensity={1.5}
+          position={[-8, 2, 5]}
+          rotation={[0, Math.PI / 3, 0]}
+          scale={[8, 6, 1]}
+          color="#F5F8FF"
+        />
+        <Lightformer
+          form="rect"
+          intensity={1.3}
+          position={[8, 2, 4]}
+          rotation={[0, -Math.PI / 3, 0]}
+          scale={[8, 6, 1]}
+          color="#FFF7EB"
+        />
+        <Lightformer
+          form="ring"
+          intensity={0.9}
+          position={[0, -5, 2]}
+          rotation={[-Math.PI / 2, 0, 0]}
+          scale={12}
+          color="#F3C4C8"
+        />
+      </Environment>
+
+      <ambientLight intensity={0.45} />
+      <hemisphereLight args={["#FFFFFF", "#E6B4BA", 0.45]} />
+      <directionalLight
+        position={[5, 9, 10]}
+        intensity={1.55}
+        castShadow
+        shadow-mapSize={[1024, 1024]}
+      />
+      <directionalLight position={[-7, 2, -6]} intensity={0.55} color="#EEF3FF" />
+
+      <group ref={g} position={[0, 0, 0]}>
+        {mode === "inspect" && sel ? (
+          <AnatomicalTooth
+            f={sel}
+            sel
+            issue={issue}
+            xrayEnamel={effectiveXray}
+            isolated
+          />
+        ) : model ? (
+          <Suspense fallback={null}>
+            <ModelJaw url={model} sel={sel} issue={issue} onPick={onPick} />
+          </Suspense>
+        ) : (
+          <>
+            <SculptedGum order={UPPER_ORDER} up xray={effectiveXray} onPick={onPick} />
+            <SculptedGum order={LOWER_ORDER} up={false} xray={effectiveXray} onPick={onPick} />
+            {ALL_TEETH.map((f) => (
+              <AnatomicalTooth
+                key={f}
+                f={f}
+                sel={sel === f}
+                dimmed={sel !== null && sel !== f && !!issue && DEEP_ISSUES.has(issue)}
+                issue={issue}
+                xrayEnamel={sel === f && xray}
+                onPick={onPick}
+              />
+            ))}
+          </>
+        )}
+      </group>
+
+      <ContactShadows
+        position={[0, mode === "inspect" ? -3.4 : -3.6, 0]}
+        opacity={0.28}
+        scale={18}
+        blur={2.4}
+        far={8}
+        color="#6E5A58"
+      />
+
+      <CameraRig
+        controlsRef={controlsRef}
+        goal={cameraGoal}
+        onGoalReached={clearGoal}
+      />
+
+      <OrbitControls
+        ref={controlsRef}
+        enablePan={false}
+        minDistance={mode === "inspect" ? 5.2 : 5.5}
+        maxDistance={21}
+        enabled={!spinAt}
+        autoRotate={auto && !spinAt}
+        autoRotateSpeed={1.35}
+        onStart={clearGoal}
+      />
+    </>
+  );
+}
+
+/* ---------- Mini Interactive 32-Tooth Jaw Arch Map (SVG) ---------- */
+function ArchMap({
+  sel,
+  onPick,
+}: {
+  sel: number | null;
+  onPick: (f: number) => void;
+}) {
+  const renderRow = (order: number[], yBase: number, up: boolean) =>
+    order.map((f, idx) => {
+      const t = (idx / (order.length - 1)) * 2 - 1; // -1..1
+      const x = 140 + t * 112;
+      const curveY = (1 - t * t) * (up ? -22 : 22);
+      const y = yBase + curveY;
+      const k = f % 10;
+      const r = k >= 6 ? 8.5 : k >= 4 ? 7 : 6.2;
+      const active = sel === f;
+      return (
+        <g
+          key={f}
+          onClick={() => onPick(f)}
+          className="cursor-pointer"
+          role="button"
+          tabIndex={0}
+          aria-label={`Select tooth ${f} ${TYPE[k].n}`}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") onPick(f);
+          }}
+        >
+          <circle
+            cx={x}
+            cy={y}
+            r={r}
+            fill={active ? "#B68D40" : "#FAF7F2"}
+            stroke={active ? "#8C6924" : "#C9BDA6"}
+            strokeWidth={active ? 2 : 1.2}
+          />
+          <text
+            x={x}
+            y={y + 3}
+            textAnchor="middle"
+            fontSize="6.5"
+            fontWeight={active ? 700 : 500}
+            fill={active ? "#FFFFFF" : "#3E4A42"}
+          >
+            {f}
+          </text>
+        </g>
+      );
+    });
+
+  return (
+    <div className="card p-3">
+      <div className="flex items-center justify-between mb-1">
+        <span className="text-[11px] uppercase tracking-wider text-brass font-medium">
+          Jaw locator map
+        </span>
+        {sel && (
+          <span className="text-[11px] opacity-70">
+            Tooth {sel} · #{uni(sel)}
+          </span>
+        )}
+      </div>
+      <svg viewBox="0 0 280 96" className="w-full h-auto" aria-label="Upper and lower jaw tooth chart">
+        <text x="140" y="10" textAnchor="middle" fontSize="7" fill="#7D8780">
+          UPPER JAW
+        </text>
+        {renderRow(UPPER_ORDER, 38, true)}
+        <line x1="20" y1="49" x2="260" y2="49" stroke="#E6DFD3" strokeDasharray="3 3" />
+        {renderRow(LOWER_ORDER, 60, false)}
+        <text x="140" y="92" textAnchor="middle" fontSize="7" fill="#7D8780">
+          LOWER JAW
+        </text>
+      </svg>
+    </div>
+  );
+}
+
+/* ---------- Main Exported Component ---------- */
+export default function JawViewer() {
+  const [sel, setSel] = useState<number | null>(null);
+  const [issue, setIssue] = useState<string | null>(null);
+  const [mode, setMode] = useState<"jaw" | "inspect">("jaw");
+  const [xray, setXray] = useState(false);
+  const [spinAt, setSpinAt] = useState<number | null>(null);
+  const [auto, setAuto] = useState(false);
+  const [model, setModel] = useState<string | null>(null);
+  const [cameraGoal, setCameraGoal] = useState<CameraGoal>(null);
+  const controlsRef = useRef<any>(null);
+
+  useEffect(() => {
+    const u = process.env.NEXT_PUBLIC_JAW_MODEL ?? "/models/jaw.glb";
+    fetch(u, { method: "HEAD" })
+      .then((r) => {
+        if (r.ok) setModel(u);
+      })
+      .catch(() => {});
+  }, []);
+
+  const focusToothInJaw = (f: number) => {
+    const target = toothWorldPos(f);
+    // Direction outward from center of arch so we face the tooth's outer enamel nicely
+    const outward = new THREE.Vector3(target.x, 0, target.z + 1.8).normalize();
+    if (outward.lengthSq() < 0.01) outward.set(0, 0, 1);
+    const pos = target
+      .clone()
+      .addScaledVector(outward, 6.2)
+      .add(new THREE.Vector3(0, f < 30 ? -0.9 : 1.1, 0));
+    setCameraGoal({ pos, target });
+  };
+
+  const resetView = (targetMode = mode) => {
+    if (targetMode === "inspect") {
+      setCameraGoal({
+        pos: new THREE.Vector3(0, 1.4, 9.6),
+        target: new THREE.Vector3(0, 0, 0),
+      });
+    } else {
+      setCameraGoal({
+        pos: new THREE.Vector3(0, 2.2, 13.8),
+        target: new THREE.Vector3(0, 0, 0.2),
+      });
+    }
+  };
+
+  const pick = (f: number) => {
+    setSel(f);
+    setIssue(null);
+    if (mode === "jaw") {
+      focusToothInJaw(f);
+    } else {
+      resetView("inspect");
+    }
+  };
+
+  const switchMode = (next: "jaw" | "inspect") => {
+    if (next === "inspect" && !sel) {
+      setSel(11);
+    }
+    setMode(next);
+    setSpinAt(null);
+    resetView(next);
+  };
+
+  const jawPresets: { label: string; pos: [number, number, number]; target?: [number, number, number] }[] = [
+    { label: "Front", pos: [0, 1.6, 13.8] },
+    { label: "Upper", pos: [0, -9.8, 6.2], target: [0, 1.2, 0] },
+    { label: "Lower", pos: [0, 9.8, 6.2], target: [0, -1.2, 0] },
+    { label: "Left", pos: [-12.8, 1.4, 4.2] },
+    { label: "Right", pos: [12.8, 1.4, 4.2] },
+  ];
+
+  const inspectPresets: { label: string; pos: [number, number, number] }[] = [
+    { label: "Front", pos: [0, 1.2, 9.5] },
+    { label: "Crown", pos: [0, 9.2, 2.4] },
+    { label: "Side", pos: [9.2, 0.8, 1.6] },
+    { label: "Roots", pos: [0, -6.5, 6.8] },
+  ];
+
+  const ty = sel ? TYPE[sel % 10] : null;
+  const is = issue ? ISS[issue] : null;
+  const autoXrayActive = !xray && !!issue && DEEP_ISSUES.has(issue);
+
+  return (
+    <div className="grid lg:grid-cols-[1.35fr_1fr] gap-5 items-start">
+      <div className="space-y-3">
+        {/* Top Mode & Inspection Toolbar */}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="inline-flex rounded-full border border-line bg-white p-1 shadow-sm">
+            <button
+              className={`rounded-full px-4 py-1.5 text-xs font-medium transition ${
+                mode === "jaw"
+                  ? "bg-brass text-white shadow-sm"
+                  : "text-ink/80 hover:text-ink"
+              }`}
+              onClick={() => switchMode("jaw")}
+            >
+              Full Jaw View
+            </button>
+            <button
+              className={`rounded-full px-4 py-1.5 text-xs font-medium transition ${
+                mode === "inspect"
+                  ? "bg-brass text-white shadow-sm"
+                  : "text-ink/80 hover:text-ink"
+              }`}
+              onClick={() => switchMode("inspect")}
+            >
+              Inspect Tooth
+            </button>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              className="pill !py-1.5 !px-3.5 !text-xs"
+              aria-pressed={xray || autoXrayActive}
+              onClick={() => setXray((x) => !x)}
+            >
+              {mode === "inspect" ? "X-Ray Enamel" : "X-Ray Gums"}
+            </button>
+            {sel && mode === "jaw" && (
+              <button
+                className="pill !py-1.5 !px-3.5 !text-xs"
+                onClick={() => focusToothInJaw(sel)}
+              >
+                Focus Tooth {sel}
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* 3D Canvas */}
+        <div
+          className="relative rounded-2xl border border-brass/40 overflow-hidden shadow-[0_8px_30px_rgba(31,42,36,0.06)]"
+          style={{
+            background:
+              mode === "inspect"
+                ? "radial-gradient(circle at 50% 35%, #E7F0ED, #FAF8F4 78%)"
+                : "radial-gradient(circle at 50% 28%, #DCEAE6, #FAF8F4 76%)",
+            height: "min(72vh, 580px)",
+          }}
+        >
+          {/* Floating context badge */}
+          <div className="pointer-events-none absolute left-3 top-3 z-10 flex flex-wrap gap-1.5">
+            <span className="rounded-full bg-white/85 backdrop-blur px-3 py-1 text-[11px] font-medium text-ink shadow-sm border border-line">
+              {mode === "inspect" && sel
+                ? `Inspecting Tooth ${sel} · ${TYPE[sel % 10].n}`
+                : sel
+                  ? `Showing Tooth ${sel} in jaw`
+                  : "Full 32-tooth adult jaw"}
+            </span>
+            {issue && (
+              <span className="rounded-full bg-brass/90 text-white px-3 py-1 text-[11px] font-medium shadow-sm">
+                Effect: {ISS[issue].n}
+              </span>
+            )}
+            {autoXrayActive && (
+              <span className="rounded-full bg-white/85 backdrop-blur px-2.5 py-1 text-[11px] text-ink/80 border border-line">
+                Auto X-Ray on
+              </span>
+            )}
+          </div>
+
+          <CanvasErrorBoundary>
+            <Canvas
+              shadows
+              camera={{ position: [0, 2.2, 13.8], fov: 38 }}
+              dpr={[1, 2]}
+              gl={{ antialias: true, toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 1.04 }}
+              aria-label="Interactive realistic 3D model of human teeth and jaw"
+            >
+              <Scene
+                mode={mode}
+                sel={sel}
+                issue={issue}
+                xray={xray}
+                onPick={pick}
+                spinAt={spinAt}
+                onSpinEnd={() => setSpinAt(null)}
+                auto={auto}
+                model={model}
+                controlsRef={controlsRef}
+                cameraGoal={cameraGoal}
+                clearGoal={() => setCameraGoal(null)}
+              />
+            </Canvas>
+          </CanvasErrorBoundary>
+        </div>
+
+        {/* Camera Controls & Quick Angles */}
+        <div className="flex flex-wrap gap-2 items-center">
+          <button
+            className="cta !py-2 !px-4 !text-xs"
+            onClick={() => setSpinAt(performance.now())}
+            disabled={!!spinAt}
+          >
+            ↻ Rotate 360°
+          </button>
+          <button
+            className="pill !py-1.5 !px-3.5 !text-xs"
+            aria-pressed={auto}
+            onClick={() => setAuto(!auto)}
+          >
+            Auto-rotate
+          </button>
+          <button
+            className="pill !py-1.5 !px-3.5 !text-xs"
+            onClick={() => resetView(mode)}
+          >
+            Reset view
+          </button>
+          <select
+            className="inp !w-auto !py-1.5 !text-xs"
+            aria-label="Select tooth"
+            value={sel ?? ""}
+            onChange={(e) => e.target.value && pick(+e.target.value)}
+          >
+            <option value="">Select a tooth…</option>
+            {ALL_TEETH.map((f) => (
+              <option key={f} value={f}>
+                Tooth {f} · {TYPE[f % 10].n}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="flex flex-wrap gap-1.5 items-center">
+          <span className="text-[11px] opacity-60 mr-1">Angle:</span>
+          {mode === "jaw"
+            ? jawPresets.map((p) => (
+                <button
+                  key={p.label}
+                  className="rounded-full border border-line bg-white px-2.5 py-1 text-[11px] hover:border-brass transition"
+                  onClick={() =>
+                    setCameraGoal({
+                      pos: new THREE.Vector3(...p.pos),
+                      target: new THREE.Vector3(...(p.target ?? [0, 0, 0])),
+                    })
+                  }
+                >
+                  {p.label}
+                </button>
+              ))
+            : inspectPresets.map((p) => (
+                <button
+                  key={p.label}
+                  className="rounded-full border border-line bg-white px-2.5 py-1 text-[11px] hover:border-brass transition"
+                  onClick={() =>
+                    setCameraGoal({
+                      pos: new THREE.Vector3(...p.pos),
+                      target: new THREE.Vector3(0, 0, 0),
+                    })
+                  }
+                >
+                  {p.label}
+                </button>
+              ))}
+        </div>
+
+        <p className="text-xs opacity-65">
+          Drag to turn · scroll or pinch to zoom · tap any tooth or gum to highlight it in the jaw, then switch to{" "}
+          <b>Inspect Tooth</b> to examine its crown, roots, and disease effects up close.
+          {model ? " Using custom GLB model." : ""}
+        </p>
+      </div>
+
+      {/* Right Side Educational Panel */}
+      <aside className="space-y-3" aria-live="polite">
+        <ArchMap sel={sel} onPick={pick} />
+
+        {!sel || !ty ? (
+          <div className="card p-6 text-center">
+            <h2 className="font-display text-2xl font-semibold">Tap any tooth or gum</h2>
+            <p className="text-sm opacity-75 mt-1.5">
+              Click directly on the 3D jaw or the locator map above. The tooth will be highlighted right inside the jaw, and you can inspect it up close or preview common dental conditions.
+            </p>
+          </div>
+        ) : (
+          <>
+            <div className="card p-4 space-y-2">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <p className="text-[11px] tracking-widest text-brass uppercase font-medium">
+                    Tooth {sel} · #{uni(sel)} Universal
+                  </p>
+                  <h2 className="font-display text-2xl font-semibold mt-0.5">{ty.n}</h2>
+                </div>
+                <button
+                  className="pill !py-1.5 !px-3 !text-xs whitespace-nowrap"
+                  onClick={() => switchMode(mode === "inspect" ? "jaw" : "inspect")}
+                >
+                  {mode === "inspect" ? "Show in jaw" : "Inspect up close"}
+                </button>
+              </div>
+              <p className="text-sm leading-relaxed">{ty.fn}</p>
+              <p className="text-xs opacity-70">
+                {sel < 30 ? "Upper" : "Lower"} jaw · {sel < 30 ? ty.roots[0] : ty.roots[1]} · erupts{" "}
+                {sel < 30 ? ty.ero[0] : ty.ero[1]}
+              </p>
+              {ty.extra && (
+                <p className="text-xs opacity-75 leading-relaxed pt-1 border-t border-line/70">
+                  {ty.extra}
+                </p>
+              )}
+            </div>
+
+            <div className="card p-4">
+              <div className="flex items-center justify-between gap-2 mb-2.5">
+                <h3 className="font-display text-lg font-semibold">
+                  See effect on this tooth
+                </h3>
+                {issue && (
+                  <button
+                    className="text-xs underline text-brass-dark"
+                    onClick={() => setIssue(null)}
+                  >
+                    Reset to healthy
+                  </button>
+                )}
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  className="pill !py-1.5 !px-3 !text-xs"
+                  aria-pressed={issue === null}
+                  onClick={() => setIssue(null)}
+                >
+                  Healthy tooth
+                </button>
+                {ty.iss.map((k: string) => (
+                  <button
+                    key={k}
+                    className="pill !py-1.5 !px-3 !text-xs"
+                    aria-pressed={issue === k}
+                    onClick={() => setIssue(issue === k ? null : k)}
+                  >
+                    {ISS[k].n}
+                  </button>
+                ))}
+              </div>
+              {!is && (
+                <p className="text-xs opacity-70 mt-3">
+                  Select a condition to see how it affects Tooth {sel} in 3D.
+                </p>
+              )}
+            </div>
+
+            {is && issue && (
+              <div className="card p-4 space-y-2.5">
+                <h3 className="font-display text-xl font-semibold">{is.n}</h3>
+                <p className="text-sm leading-relaxed">{is.w}</p>
+                <div>
+                  <p className="font-semibold text-xs uppercase tracking-wider opacity-70 mb-1">
+                    Signs
+                  </p>
+                  <ul className="list-disc ml-5 text-sm space-y-0.5">
+                    {is.sy.map((x: string) => (
+                      <li key={x}>{x}</li>
+                    ))}
+                  </ul>
+                </div>
+                <div>
+                  <p className="font-semibold text-xs uppercase tracking-wider opacity-70 mb-1">
+                    Treatment
+                  </p>
+                  <ul className="list-disc ml-5 text-sm space-y-0.5">
+                    {is.tx.map((x: string) => (
+                      <li key={x}>{x}</li>
+                    ))}
+                  </ul>
+                </div>
+                <p className="text-sm pt-1 border-t border-line/70">
+                  <b className="text-brass">Indicative fee:</b> {is.f}.{" "}
+                  <span className="opacity-70 text-xs">Confirmed after examination.</span>
+                </p>
+                <a href="/#book" className="cta inline-flex mt-1">
+                  Book a check-up
+                </a>
+              </div>
+            )}
+          </>
+        )}
+
+        <p className="text-[11px] opacity-60 leading-relaxed">
+          This interactive 3D model is anatomically inspired for patient education, not a clinical diagnosis.
+        </p>
+      </aside>
+    </div>
+  );
+}
