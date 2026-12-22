@@ -36,6 +36,42 @@ const LOCAL_PREFIX = "khetan_dental_";
 const LOCAL_EVENT = "khetan-dental-store-update";
 const SEED_FLAG = `${LOCAL_PREFIX}seeded_v1`;
 const FEES_VERSION_FLAG = `${LOCAL_PREFIX}fees_v2`;
+const WRITE_TIMEOUT_MS = 12000;
+
+function withTimeout<T>(promise: Promise<T>, label: string): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      reject(
+        new Error(
+          `${label} timed out. Check your internet connection and verify Firestore Database is created & enabled in Firebase Console.`
+        )
+      );
+    }, WRITE_TIMEOUT_MS);
+    promise.then(
+      (v) => {
+        clearTimeout(timer);
+        resolve(v);
+      },
+      (e) => {
+        clearTimeout(timer);
+        reject(e);
+      }
+    );
+  });
+}
+
+export function friendlyFirestoreError(err: any, fallback = "Operation failed."): string {
+  const code = err?.code || "";
+  if (code === "permission-denied") {
+    return "Permission denied by Firestore rules. Make sure firestore.rules is deployed and (for Doctor Portal) you are signed in as dr.prachikhetan.bds18@gmail.com.";
+  }
+  if (code === "unavailable" || code === "failed-precondition") {
+    return "Firestore database is currently unreachable or not initialized in Firebase Console.";
+  }
+  if (err?.message === "full") return "That slot just filled up — pick another.";
+  if (err?.message === "invalid_phone") return "Please enter a valid 10-digit mobile number.";
+  return err?.message || fallback;
+}
 
 function todayOffsetISO(days: number): string {
   const d = new Date();
@@ -129,6 +165,7 @@ function sortRows(rows: Row[], order?: string): Row[] {
     const av = a[order];
     const bv = b[order];
     if (typeof av === "number" && typeof bv === "number") return av - bv;
+    if (av?.seconds !== undefined && bv?.seconds !== undefined) return av.seconds - bv.seconds;
     return String(av ?? "").localeCompare(String(bv ?? ""));
   });
 }
@@ -136,15 +173,22 @@ function sortRows(rows: Row[], order?: string): Row[] {
 export function subscribeCollection(
   name: CollectionName,
   cb: (rows: Row[]) => void,
-  order?: string
+  order?: string,
+  onError?: (msg: string) => void
 ): () => void {
   if (IS_FIREBASE_CONFIGURED) {
     const ref = order
       ? query(collection(db, name), orderBy(order))
       : collection(db, name);
-    return onSnapshot(ref, (snap) => {
-      cb(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
-    });
+    return onSnapshot(
+      ref,
+      (snap) => {
+        cb(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+      },
+      (err) => {
+        onError?.(friendlyFirestoreError(err, `Could not load ${name}.`));
+      }
+    );
   }
 
   const emit = () => cb(sortRows(readLocal(name), order));
@@ -166,11 +210,72 @@ export function subscribeCollection(
   };
 }
 
+/** Real-time subscription to open slots for a given date so doctor updates appear immediately on patient page. */
+export function subscribeOpenSlotsForDate(
+  date: string,
+  cb: (slots: Slot[]) => void,
+  onError?: (msg: string) => void
+): () => void {
+  if (!date) {
+    cb([]);
+    return () => {};
+  }
+
+  if (IS_FIREBASE_CONFIGURED) {
+    const ref = query(
+      collection(db, "slots"),
+      where("date", "==", date),
+      where("open", "==", true)
+    );
+    return onSnapshot(
+      ref,
+      (snap) => {
+        const list = snap.docs
+          .map((d) => ({ id: d.id, ...(d.data() as Omit<Slot, "id">) }))
+          .filter((x) => x.booked < x.capacity)
+          .sort((a, b) => a.time.localeCompare(b.time));
+        cb(list);
+      },
+      (err) => {
+        onError?.(friendlyFirestoreError(err, "Could not load available slots."));
+      }
+    );
+  }
+
+  const emit = () => {
+    const rows = readLocal("slots") as Slot[];
+    cb(
+      rows
+        .filter((x) => x.date === date && x.open && x.booked < x.capacity)
+        .sort((a, b) => a.time.localeCompare(b.time))
+    );
+  };
+  emit();
+
+  const onLocal = (e: Event) => {
+    const detail = (e as CustomEvent).detail;
+    if (!detail?.name || detail.name === "slots") emit();
+  };
+  const onStorage = (e: StorageEvent) => {
+    if (e.key === `${LOCAL_PREFIX}slots` || e.key === null) emit();
+  };
+
+  window.addEventListener(LOCAL_EVENT, onLocal);
+  window.addEventListener("storage", onStorage);
+  return () => {
+    window.removeEventListener(LOCAL_EVENT, onLocal);
+    window.removeEventListener("storage", onStorage);
+  };
+}
+
 export async function getOpenSlotsForDate(date: string): Promise<Slot[]> {
   if (!date) return [];
   if (IS_FIREBASE_CONFIGURED) {
-    const s = await getDocs(
-      query(collection(db, "slots"), where("date", "==", date), where("open", "==", true))
+    const s = await withTimeout(
+      getDocs(
+        query(collection(db, "slots"), where("date", "==", date), where("open", "==", true))
+      ),
+      "Loading slots"
     );
     return s.docs
       .map((d) => ({ id: d.id, ...(d.data() as Omit<Slot, "id">) }))
@@ -202,23 +307,26 @@ export async function bookAppointment(input: {
   if (IS_FIREBASE_CONFIGURED) {
     const aref = doc(collection(db, "appointments"));
     const sref = doc(db, "slots", input.slotId);
-    await runTransaction(db, async (tx) => {
-      const s = (await tx.get(sref)).data() as Slot | undefined;
-      if (!s || !s.open || s.booked >= s.capacity) throw new Error("full");
-      tx.update(sref, { booked: s.booked + 1 });
-      tx.set(aref, {
-        name: input.name,
-        phone: normalizedPhone,
-        date: input.date,
-        time: input.time,
-        slotId: input.slotId,
-        service: input.service,
-        notes: safeNotes,
-        consent: true,
-        status: "Pending",
-        createdAt: serverTimestamp(),
-      });
-    });
+    await withTimeout(
+      runTransaction(db, async (tx) => {
+        const s = (await tx.get(sref)).data() as Slot | undefined;
+        if (!s || !s.open || s.booked >= s.capacity) throw new Error("full");
+        tx.update(sref, { booked: s.booked + 1 });
+        tx.set(aref, {
+          name: input.name,
+          phone: normalizedPhone,
+          date: input.date,
+          time: input.time,
+          slotId: input.slotId,
+          service: input.service,
+          notes: safeNotes,
+          consent: true,
+          status: "Pending",
+          createdAt: serverTimestamp(),
+        });
+      }),
+      "Booking appointment"
+    );
     return aref.id;
   }
 
@@ -266,10 +374,13 @@ export async function submitQuery(input: {
   }
 
   if (IS_FIREBASE_CONFIGURED) {
-    await addDoc(collection(db, "queries"), {
-      ...payload,
-      createdAt: serverTimestamp(),
-    });
+    await withTimeout(
+      addDoc(collection(db, "queries"), {
+        ...payload,
+        createdAt: serverTimestamp(),
+      }),
+      "Sending query"
+    );
     return;
   }
 
@@ -282,7 +393,7 @@ export async function addSlot(date: string, time: string, capacity: number) {
   const id = `${date}_${time}`;
   const data = { date, time, capacity: Math.max(1, capacity), booked: 0, open: true };
   if (IS_FIREBASE_CONFIGURED) {
-    await setDoc(doc(db, "slots", id), data);
+    await withTimeout(setDoc(doc(db, "slots", id), data), "Saving slot");
     return;
   }
   const rows = readLocal("slots").filter((x) => x.id !== id);
@@ -292,7 +403,7 @@ export async function addSlot(date: string, time: string, capacity: number) {
 
 export async function toggleSlotOpen(id: string, open: boolean) {
   if (IS_FIREBASE_CONFIGURED) {
-    await updateDoc(doc(db, "slots", id), { open });
+    await withTimeout(updateDoc(doc(db, "slots", id), { open }), "Updating slot");
     return;
   }
   writeLocal(
@@ -303,7 +414,7 @@ export async function toggleSlotOpen(id: string, open: boolean) {
 
 export async function removeSlot(id: string) {
   if (IS_FIREBASE_CONFIGURED) {
-    await deleteDoc(doc(db, "slots", id));
+    await withTimeout(deleteDoc(doc(db, "slots", id)), "Deleting slot");
     return;
   }
   writeLocal(
@@ -314,7 +425,7 @@ export async function removeSlot(id: string) {
 
 export async function updateAppointment(id: string, patch: Record<string, any>) {
   if (IS_FIREBASE_CONFIGURED) {
-    await updateDoc(doc(db, "appointments", id), patch);
+    await withTimeout(updateDoc(doc(db, "appointments", id), patch), "Updating appointment");
     return;
   }
   writeLocal(
@@ -326,7 +437,7 @@ export async function updateAppointment(id: string, patch: Record<string, any>) 
 export async function addMedicine(name: string, price: number, stock: number) {
   const data = { name: clean(name, 80), price, stock, available: true };
   if (IS_FIREBASE_CONFIGURED) {
-    await addDoc(collection(db, "medicines"), data);
+    await withTimeout(addDoc(collection(db, "medicines"), data), "Adding medicine");
     return;
   }
   const rows = readLocal("medicines");
@@ -336,7 +447,7 @@ export async function addMedicine(name: string, price: number, stock: number) {
 
 export async function updateMedicine(id: string, patch: Record<string, any>) {
   if (IS_FIREBASE_CONFIGURED) {
-    await updateDoc(doc(db, "medicines", id), patch);
+    await withTimeout(updateDoc(doc(db, "medicines", id), patch), "Updating medicine");
     return;
   }
   writeLocal(
@@ -347,8 +458,11 @@ export async function updateMedicine(id: string, patch: Record<string, any>) {
 
 export async function seedDefaultServices() {
   if (IS_FIREBASE_CONFIGURED) {
-    await Promise.all(
-      SERVICES.map(([name, fee], i) => setDoc(doc(db, "services", String(i)), { name, fee }))
+    await withTimeout(
+      Promise.all(
+        SERVICES.map(([name, fee], i) => setDoc(doc(db, "services", String(i)), { name, fee }))
+      ),
+      "Seeding services"
     );
     return;
   }
@@ -361,7 +475,7 @@ export async function seedDefaultServices() {
 export async function updateService(id: string, fee: string) {
   const safe = clean(fee, 40);
   if (IS_FIREBASE_CONFIGURED) {
-    await updateDoc(doc(db, "services", id), { fee: safe });
+    await withTimeout(updateDoc(doc(db, "services", id), { fee: safe }), "Updating service");
     return;
   }
   writeLocal(
@@ -372,7 +486,7 @@ export async function updateService(id: string, fee: string) {
 
 export async function updateQuery(id: string, patch: Record<string, any>) {
   if (IS_FIREBASE_CONFIGURED) {
-    await updateDoc(doc(db, "queries", id), patch);
+    await withTimeout(updateDoc(doc(db, "queries", id), patch), "Updating query");
     return;
   }
   writeLocal(

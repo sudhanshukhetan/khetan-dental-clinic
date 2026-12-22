@@ -16,6 +16,7 @@ import { onAuthStateChanged, signOut, type User } from "firebase/auth";
 import {
   type Row,
   subscribeCollection,
+  friendlyFirestoreError,
   addSlot,
   toggleSlotOpen,
   removeSlot,
@@ -27,13 +28,32 @@ import {
   updateQuery,
 } from "@/lib/store";
 
+function getLocalTodayISO() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(
+    d.getDate()
+  ).padStart(2, "0")}`;
+}
+
 const useCol = (
   name: "slots" | "appointments" | "medicines" | "services" | "queries",
   order?: string
 ) => {
   const [rows, setRows] = useState<Row[]>([]);
-  useEffect(() => subscribeCollection(name, setRows, order), [name, order]);
-  return rows;
+  const [error, setError] = useState("");
+  useEffect(() => {
+    setError("");
+    return subscribeCollection(
+      name,
+      (data) => {
+        setError("");
+        setRows(data);
+      },
+      order,
+      (msg) => setError(msg)
+    );
+  }, [name, order]);
+  return { rows, error };
 };
 
 export default function Admin() {
@@ -255,10 +275,30 @@ function Dash({
 }
 
 function Slots() {
-  const slots = useCol("slots", "date");
+  const { rows: slots, error } = useCol("slots", "date");
   const [d, setD] = useState("");
   const [tm, setTm] = useState("10:00");
   const [cap, setCap] = useState(1);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState("");
+
+  useEffect(() => {
+    setD((prev) => prev || getLocalTodayISO());
+  }, []);
+
+  async function handleAdd() {
+    if (!d) return setMsg("Please select a date first.");
+    setMsg("");
+    setBusy(true);
+    try {
+      await addSlot(d, tm, cap);
+      setMsg(`Added slot ${d} at ${tm}.`);
+    } catch (err) {
+      setMsg(friendlyFirestoreError(err, "Could not add slot."));
+    } finally {
+      setBusy(false);
+    }
+  }
 
   return (
     <div className="space-y-4">
@@ -284,13 +324,27 @@ function Slots() {
         />
         <button
           className="cta w-full sm:w-auto"
-          onClick={() => d && addSlot(d, tm, cap)}
+          disabled={busy}
+          onClick={handleAdd}
         >
-          Add slot
+          {busy ? "Saving…" : "Add slot"}
         </button>
       </div>
 
-      {!slots.length && (
+      {(error || msg) && (
+        <p
+          role="status"
+          className={`text-xs rounded-xl px-3.5 py-2 border ${
+            error || msg.startsWith("Could not") || msg.startsWith("Permission")
+              ? "bg-red-50 border-red-200 text-red-700"
+              : "bg-sage/50 border-sage text-ink"
+          }`}
+        >
+          {error || msg}
+        </p>
+      )}
+
+      {!slots.length && !error && (
         <p className="text-sm opacity-70">No slots yet. Add one above.</p>
       )}
 
@@ -311,11 +365,20 @@ function Slots() {
             <span className="flex gap-2">
               <button
                 className="pill"
-                onClick={() => toggleSlotOpen(s.id, !s.open)}
+                onClick={() =>
+                  toggleSlotOpen(s.id, !s.open).catch((e) =>
+                    setMsg(friendlyFirestoreError(e))
+                  )
+                }
               >
                 {s.open ? "Block" : "Open"}
               </button>
-              <button className="pill" onClick={() => removeSlot(s.id)}>
+              <button
+                className="pill"
+                onClick={() =>
+                  removeSlot(s.id).catch((e) => setMsg(friendlyFirestoreError(e)))
+                }
+              >
                 Delete
               </button>
             </span>
@@ -327,8 +390,9 @@ function Slots() {
 }
 
 function Appts() {
-  const a = useCol("appointments", "createdAt");
+  const { rows: a, error } = useCol("appointments", "createdAt");
   const [q, setQ] = useState("");
+  const [errMsg, setErrMsg] = useState("");
   const list = [...a]
     .reverse()
     .filter((x) =>
@@ -380,6 +444,11 @@ function Appts() {
 
   return (
     <div className="space-y-3">
+      {(error || errMsg) && (
+        <p className="text-xs rounded-xl bg-red-50 border border-red-200 px-3.5 py-2 text-red-700">
+          {error || errMsg}
+        </p>
+      )}
       <div className="flex gap-2 flex-wrap sm:flex-nowrap">
         <input
           className="inp"
@@ -392,7 +461,7 @@ function Appts() {
         </button>
       </div>
 
-      {!list.length && (
+      {!list.length && !error && (
         <p className="text-sm opacity-70">
           No appointments yet. Book one from the homepage to test it.
         </p>
@@ -418,7 +487,11 @@ function Appts() {
                 key={s}
                 className="pill"
                 aria-pressed={x.status === s}
-                onClick={() => updateAppointment(x.id, { status: s })}
+                onClick={() =>
+                  updateAppointment(x.id, { status: s }).catch((e) =>
+                    setErrMsg(friendlyFirestoreError(e))
+                  )
+                }
               >
                 {s}
               </button>
@@ -432,7 +505,7 @@ function Appts() {
             onBlur={(e) =>
               updateAppointment(x.id, {
                 clinical: clean(e.target.value, 2000),
-              })
+              }).catch((err) => setErrMsg(friendlyFirestoreError(err)))
             }
           />
         </div>
@@ -442,21 +515,32 @@ function Appts() {
 }
 
 function Meds() {
-  const m = useCol("medicines", "name");
+  const { rows: m, error } = useCol("medicines", "name");
   const [n, setN] = useState("");
   const [p, setP] = useState("");
   const [s, setS] = useState("");
+  const [errMsg, setErrMsg] = useState("");
 
   async function add() {
     if (!n.trim()) return;
-    await addMedicine(n, Number(p) || 0, Number(s) || 0);
-    setN("");
-    setP("");
-    setS("");
+    setErrMsg("");
+    try {
+      await addMedicine(n, Number(p) || 0, Number(s) || 0);
+      setN("");
+      setP("");
+      setS("");
+    } catch (e) {
+      setErrMsg(friendlyFirestoreError(e));
+    }
   }
 
   return (
     <div className="space-y-3">
+      {(error || errMsg) && (
+        <p className="text-xs rounded-xl bg-red-50 border border-red-200 px-3.5 py-2 text-red-700">
+          {error || errMsg}
+        </p>
+      )}
       <div className="card p-4 grid grid-cols-1 sm:flex gap-2 flex-wrap items-center">
         <input
           className="inp w-full sm:w-64"
@@ -533,15 +617,26 @@ function Meds() {
 }
 
 function SvcQ() {
-  const sv = useCol("services");
-  const qs = useCol("queries", "createdAt");
+  const { rows: sv, error: svErr } = useCol("services");
+  const { rows: qs, error: qsErr } = useCol("queries", "createdAt");
+  const [errMsg, setErrMsg] = useState("");
 
   return (
     <div className="space-y-6">
+      {(svErr || qsErr || errMsg) && (
+        <p className="text-xs rounded-xl bg-red-50 border border-red-200 px-3.5 py-2 text-red-700">
+          {svErr || qsErr || errMsg}
+        </p>
+      )}
       <div>
         <h2 className="font-display text-2xl font-semibold mb-2">Services</h2>
-        {!sv.length && (
-          <button className="cta" onClick={() => seedDefaultServices()}>
+        {!sv.length && !svErr && (
+          <button
+            className="cta"
+            onClick={() =>
+              seedDefaultServices().catch((e) => setErrMsg(friendlyFirestoreError(e)))
+            }
+          >
             Seed default services
           </button>
         )}

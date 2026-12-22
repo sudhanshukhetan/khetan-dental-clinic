@@ -11,9 +11,10 @@ import GoogleAuthButton from "@/components/GoogleAuthButton";
 import {
   type Slot,
   bookAppointment,
-  getOpenSlotsForDate,
+  friendlyFirestoreError,
   submitQuery,
   subscribeCollection,
+  subscribeOpenSlotsForDate,
 } from "@/lib/store";
 
 const Divider = () => (
@@ -376,32 +377,26 @@ function Booking({
     }
   }, [user]);
 
+  const [slotsErr, setSlotsErr] = useState("");
+
   useEffect(() => {
     setSel(null);
+    setSlotsErr("");
     if (!f.date) {
       setSlots([]);
       return;
     }
-    let active = true;
-    getOpenSlotsForDate(f.date)
-      .then((res) => {
-        if (active) setSlots(res);
-      })
-      .catch(() => {
-        if (active) setMsg("Could not load slots.");
-      });
-    return () => {
-      active = false;
-    };
+    return subscribeOpenSlotsForDate(
+      f.date,
+      (res) => {
+        setSlotsErr("");
+        setSlots(res);
+      },
+      (err) => {
+        setSlotsErr(err);
+      }
+    );
   }, [f.date]);
-
-  async function refreshSlots(date: string) {
-    try {
-      setSlots(await getOpenSlotsForDate(date));
-    } catch {
-      // ignore refresh error
-    }
-  }
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -439,14 +434,13 @@ function Booking({
         notes: "",
         consent: false,
       }));
-      await refreshSlots(f.date);
     } catch (err: any) {
       setMsg(
-        err?.message === "full"
-          ? "That slot just filled up — pick another."
-          : "Booking failed. Please try again or call us."
+        friendlyFirestoreError(
+          err,
+          "Booking failed. Please try again or call us."
+        )
       );
-      await refreshSlots(f.date);
     } finally {
       setBusy(false);
     }
@@ -497,7 +491,12 @@ function Booking({
             Available time slots
           </p>
           <div className="flex flex-wrap gap-2">
-            {f.date && !slots.length && (
+            {slotsErr && (
+              <span className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-xl px-3 py-1.5">
+                {slotsErr}
+              </span>
+            )}
+            {f.date && !slotsErr && !slots.length && (
               <span className="text-sm opacity-70">
                 No open slots on this date.
               </span>
@@ -586,8 +585,13 @@ function Ask({ user }: { user: User | null }) {
       await submitQuery({ name: q.name, phone: phoneCheck.normalized, question: q.question });
       setM("Sent. Dr. Prachi will review it.");
       setQ({ name: "", phone: "", question: "" });
-    } catch {
-      setM("Could not send. Please check your details or call us.");
+    } catch (err: any) {
+      setM(
+        friendlyFirestoreError(
+          err,
+          "Could not send. Please check your details or call us."
+        )
+      );
     } finally {
       setBusy(false);
     }
