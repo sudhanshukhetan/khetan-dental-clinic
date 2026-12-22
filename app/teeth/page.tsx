@@ -16,7 +16,7 @@ export default function Teeth() {
     <main className="max-w-7xl mx-auto px-5 py-7 pb-16">
       <div className="flex items-center justify-between flex-wrap gap-3">
         <Link href="/" className="pill !py-1.5 !px-4 !text-xs">
-          ← Khetan Dental Clinic
+          ← Khetan Dental Care
         </Link>
         <Link href="/#book" className="cta !py-1.5 !px-4 !text-xs">
           Book appointment

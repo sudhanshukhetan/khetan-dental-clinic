@@ -8,9 +8,9 @@ export const viewport: Viewport = {
 };
 
 export const metadata: Metadata = {
-  title: "Khetan Dental Clinic — Dr. Prachi Khetan, BDS | Raha, Nagaon",
+  title: "Khetan Dental Care — Dr. Prachi Khetan, BDS | Raha, Nagaon",
   description:
-    "Dental care in Raha, Nagaon, Assam led by Dr. Prachi Khetan, BDS. Book appointments online, explore indicative fees, or ask the doctor.",
+    "Dental care in Raha, Nagaon, Assam led by Dr. Prachi Khetan, BDS. Open all days, 10:00 AM – 7:00 PM. Book appointments online, explore 3D dental anatomy, or check X-rays.",
 };
 
 export default function RootLayout({

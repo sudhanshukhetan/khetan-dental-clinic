@@ -161,7 +161,7 @@ export default function XrayAnalyzer({
   async function copyClinicalNotes() {
     if (!result) return;
     const lines = [
-      `Khetan Dental Clinic — AI Radiograph Screening (${result.mode === "groq" ? "Groq AI" : "Demo"})`,
+      `Khetan Dental Care — AI Radiograph Screening (${result.mode === "groq" ? "Groq AI" : "Demo"})`,
       `Type: ${xrayType} | Image Quality: ${result.imageQuality} | Urgency: ${result.urgency}`,
       `Summary: ${result.summary}`,
       ``,

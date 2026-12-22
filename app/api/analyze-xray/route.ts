@@ -157,7 +157,7 @@ export async function POST(req: NextRequest) {
 
     const model = process.env.GROQ_VISION_MODEL?.trim() || DEFAULT_MODEL;
 
-    const systemPrompt = `You are a careful, helpful dental radiograph educational assistant for Khetan Dental Clinic (led by Dr. Prachi Khetan, BDS).
+    const systemPrompt = `You are a careful, helpful dental radiograph educational assistant for Khetan Dental Care (led by Dr. Prachi Khetan, BDS).
 Your job is to inspect an uploaded dental X-ray image and provide TWO clear outputs:
 1. A calm, jargon-free explanation for the PATIENT.
 2. A concise, structured clinical observation summary for the DOCTOR (using dental terminology, differential considerations, and verification checks).

@@ -121,7 +121,7 @@ export default function Admin() {
       <main className="px-4 py-8 sm:p-10 text-center max-w-lg mx-auto mt-6 sm:mt-12">
         <div className="card p-6 sm:p-8 space-y-4">
           <p className="text-brass uppercase tracking-widest text-xs">
-            Khetan Dental Clinic
+            Khetan Dental Care
           </p>
           <h1 className="font-display text-3xl sm:text-4xl font-semibold">Doctor Portal</h1>
 

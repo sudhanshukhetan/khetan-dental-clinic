@@ -85,7 +85,7 @@ export default function Home() {
       <nav className="pt-4 sm:pt-5">
         <div className="flex items-center justify-between gap-2 text-xs">
           <span className="text-brass font-semibold tracking-wider uppercase whitespace-nowrap">
-            Khetan Dental
+            Khetan Dental Care
           </span>
 
           {/* Desktop navigation */}
@@ -183,10 +183,14 @@ export default function Home() {
           Raha, Nagaon · Assam 782103
         </p>
         <h1 className="font-display text-4xl sm:text-6xl font-semibold mt-3 tracking-tight">
-          Khetan Dental Clinic
+          Khetan Dental Care
         </h1>
         <p className="mt-3 text-sm sm:text-base opacity-80">
           Led by Dr. Prachi Khetan, BDS · near AGVB Bank
+        </p>
+        <p className="mt-2 inline-flex items-center gap-1.5 rounded-full border border-brass/35 bg-white/80 px-3.5 py-1 text-xs font-medium text-ink">
+          <span className="size-1.5 rounded-full bg-emerald-600" aria-hidden />
+          Open all days · 10:00 AM – 7:00 PM
         </p>
         <div className="mt-6 flex flex-col sm:flex-row gap-2.5 sm:gap-3 justify-center">
           <a href="#book" className="cta w-full sm:w-auto">
@@ -327,7 +331,7 @@ export default function Home() {
       <Ask user={user} />
 
       <footer className="mt-16 text-center text-xs opacity-60 space-y-1">
-        <p>© Khetan Dental Clinic · Raha, Nagaon, Assam 782103</p>
+        <p>© Khetan Dental Care · Raha, Nagaon, Assam 782103 · Open all days, 10:00 AM – 7:00 PM</p>
         <p>
           <Link href="/admin" className="underline hover:opacity-100">
             Doctor Portal
@@ -423,7 +427,7 @@ function Booking({
         service: f.service,
         notes: f.notes,
       });
-      const text = `Khetan Dental Clinic booking\nID: ${id}\nName: ${name}\nPhone: ${phone}\nService: ${f.service}\nDate: ${f.date} at ${sel.time}`;
+      const text = `Khetan Dental Care booking\nID: ${id}\nName: ${name}\nPhone: ${phone}\nService: ${f.service}\nDate: ${f.date} at ${sel.time}`;
       const url = `https://wa.me/${WA}?text=${encodeURIComponent(text)}`;
       setWa(url);
       setMsg(`Booked! ID ${id}`);

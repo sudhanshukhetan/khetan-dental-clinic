@@ -1,6 +1,6 @@
-# Khetan Dental Clinic
+# Khetan Dental Care
 
-Next.js website and Doctor Portal for **Khetan Dental Clinic** (Raha, Nagaon, Assam).
+Next.js website and Doctor Portal for **Khetan Dental Care** (Raha, Nagaon, Assam · Open all days, 10:00 AM – 7:00 PM).
 
 ## Quick start (local preview — no Firebase required)
 1. `npm install`
