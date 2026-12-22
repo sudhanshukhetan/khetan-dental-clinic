@@ -268,6 +268,56 @@ export function subscribeOpenSlotsForDate(
   };
 }
 
+/** Real-time list of upcoming dates that have at least 1 open slot. */
+export function subscribeOpenDates(
+  minDate: string,
+  cb: (dates: { date: string; count: number }[]) => void
+): () => void {
+  const aggregate = (rows: Slot[]) => {
+    const counts = new Map<string, number>();
+    for (const s of rows) {
+      if (!s.open || s.booked >= s.capacity) continue;
+      if (minDate && s.date < minDate) continue;
+      counts.set(s.date, (counts.get(s.date) ?? 0) + (s.capacity - s.booked));
+    }
+    cb(
+      Array.from(counts.entries())
+        .sort(([a], [b]) => a.localeCompare(b))
+        .slice(0, 7)
+        .map(([date, count]) => ({ date, count }))
+    );
+  };
+
+  if (IS_FIREBASE_CONFIGURED) {
+    const ref = query(collection(db, "slots"), where("open", "==", true));
+    return onSnapshot(
+      ref,
+      (snap) => {
+        aggregate(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Slot, "id">) })));
+      },
+      () => cb([])
+    );
+  }
+
+  const emit = () => aggregate(readLocal("slots") as Slot[]);
+  emit();
+
+  const onLocal = (e: Event) => {
+    const detail = (e as CustomEvent).detail;
+    if (!detail?.name || detail.name === "slots") emit();
+  };
+  const onStorage = (e: StorageEvent) => {
+    if (e.key === `${LOCAL_PREFIX}slots` || e.key === null) emit();
+  };
+
+  window.addEventListener(LOCAL_EVENT, onLocal);
+  window.addEventListener("storage", onStorage);
+  return () => {
+    window.removeEventListener(LOCAL_EVENT, onLocal);
+    window.removeEventListener("storage", onStorage);
+  };
+}
+
 export async function getOpenSlotsForDate(date: string): Promise<Slot[]> {
   if (!date) return [];
   if (IS_FIREBASE_CONFIGURED) {

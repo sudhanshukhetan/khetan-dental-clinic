@@ -14,6 +14,7 @@ import {
   friendlyFirestoreError,
   submitQuery,
   subscribeCollection,
+  subscribeOpenDates,
   subscribeOpenSlotsForDate,
 } from "@/lib/store";
 
@@ -364,11 +365,13 @@ function Booking({
   const [msg, setMsg] = useState("");
   const [wa, setWa] = useState("");
   const [busy, setBusy] = useState(false);
+  const [openDates, setOpenDates] = useState<{ date: string; count: number }[]>([]);
 
   useEffect(() => {
     const today = getLocalTodayISO();
     setMinDate(today);
     setF((prev) => (prev.date ? prev : { ...prev, date: today }));
+    return subscribeOpenDates(today, setOpenDates);
   }, []);
 
   useEffect(() => {
@@ -487,6 +490,26 @@ function Booking({
           />
         </div>
         <div>
+          {openDates.length > 0 && (
+            <div className="mb-3">
+              <p className="text-xs font-medium opacity-70 mb-1.5">
+                Upcoming open dates
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {openDates.map((d) => (
+                  <button
+                    type="button"
+                    key={d.date}
+                    className="pill !py-1 !px-3 !text-xs !min-h-[32px]"
+                    aria-pressed={f.date === d.date}
+                    onClick={() => setF({ ...f, date: d.date })}
+                  >
+                    {d.date} · {d.count} open
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
           <p className="text-xs font-medium opacity-70 mb-2">
             Available time slots
           </p>
