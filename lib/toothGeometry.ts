@@ -430,6 +430,75 @@ export function buildPulpCanalGeometry(spec: RootSpec, crownH: number): THREE.Bu
   return new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 20, 0.045, 10, false);
 }
 
+/**
+ * Sculpted anatomical palatal vault (upper) or mandibular lingual floor (lower)
+ * so the jaw looks like a complete, solid clinical specimen from every angle.
+ */
+export function buildPalateGeometry(
+  archPoints: THREE.Vector3[],
+  up: boolean
+): THREE.BufferGeometry {
+  // Arch points run from right posterior (18/48) -> anterior (11/21) -> left posterior (28/38)
+  const curve = new THREE.CatmullRomCurve3(archPoints);
+  const segU = 48;
+  const segV = 12; // from outer dental arch inward toward midline palate/floor
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+
+  const centerZ = -3.4;
+  const baseY = archPoints[Math.floor(archPoints.length / 2)].y;
+  const dir = up ? 1 : -1;
+
+  for (let iv = 0; iv <= segV; iv++) {
+    const v = iv / segV; // 0 = gum arch, 1 = inner midline/posterior vault
+    for (let iu = 0; iu <= segU; iu++) {
+      const u = iu / segU;
+      const p = curve.getPointAt(u);
+      // Blend toward inner palatal/lingual arch
+      const x = p.x * (1 - v * 0.92);
+      const z = p.z + (centerZ - p.z) * v * 0.72;
+      // Upper palate arches upward (+y); lower sublingual floor dips gently (-y)
+      const dome = up
+        ? Math.sin(v * Math.PI * 0.65) * 1.15
+        : -Math.sin(v * Math.PI * 0.55) * 0.75;
+      // Subtle palatal rugae ripples on anterior upper palate
+      const rugae =
+        up && v > 0.12 && v < 0.62
+          ? Math.sin(v * Math.PI * 7) * 0.03 * (1 - Math.abs(u - 0.5) * 1.6)
+          : 0;
+      const y = p.y * (1 - v * 0.2) + baseY * (v * 0.2) + dome + dir * 0.18 + rugae;
+
+      positions.push(x, y, z);
+      uvs.push(u, v);
+    }
+  }
+
+  const ring = segU + 1;
+  for (let iv = 0; iv < segV; iv++) {
+    for (let iu = 0; iu < segU; iu++) {
+      const a = iv * ring + iu;
+      const b = a + 1;
+      const c = a + ring;
+      const d = c + 1;
+      if (up) {
+        indices.push(a, b, c);
+        indices.push(b, d, c);
+      } else {
+        indices.push(a, c, b);
+        indices.push(b, c, d);
+      }
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
 /** Sculpted gingival arch with organic scalloped collar ridges between teeth. */
 export function buildSculptedGumGeometry(
   points: THREE.Vector3[],
@@ -509,18 +578,19 @@ export function getDentalTextures(): TextureBundle | null {
   if (typeof document === "undefined") return null;
   if (cachedTextures) return cachedTextures;
 
-  // 1. Healthy enamel color map (warmer ivory near CEJ -> bright pearlescent white near incisal edge)
+  // 1. Healthy enamel color map (warmer ivory near CEJ -> pearlescent enamel -> subtle natural occlusal warmth)
   const [ec, ectx] = makeCanvas(256, 256);
   const eg = ectx.createLinearGradient(0, 256, 0, 0);
-  eg.addColorStop(0.0, "#EFE3C6"); // warmer cervical enamel
-  eg.addColorStop(0.24, "#F6EFE0");
-  eg.addColorStop(0.65, "#FAF7F0");
-  eg.addColorStop(1.0, "#EEF2F3"); // subtle cool translucent incisal halo
+  eg.addColorStop(0.0, "#E7D7B2"); // natural warmer cervical enamel near gumline
+  eg.addColorStop(0.28, "#F2EAD6");
+  eg.addColorStop(0.68, "#F8F4EA");
+  eg.addColorStop(0.92, "#EEF0EE"); // subtle translucent incisal edge
+  eg.addColorStop(1.0, "#EAE8E1");
   ectx.fillStyle = eg;
   ectx.fillRect(0, 0, 256, 256);
-  // Very subtle perikymata horizontal bands
+  // Subtle perikymata horizontal bands
   for (let y = 0; y < 256; y += 5) {
-    ectx.fillStyle = `rgba(215, 200, 175, ${0.035 + (y / 256) * 0.025})`;
+    ectx.fillStyle = `rgba(205, 188, 160, ${0.03 + (y / 256) * 0.025})`;
     ectx.fillRect(0, y, 256, 1.5);
   }
 

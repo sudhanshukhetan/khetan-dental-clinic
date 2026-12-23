@@ -462,39 +462,27 @@ export default function AnatomyCutaway({
         />
       </mesh>
 
-      {/* 4. Pulp Cavity (Hollow Dark Crimson Interior) */}
+      {/* 4. Pulp Cavity (Natural Deep Crimson Interior) */}
       <mesh geometry={pulpCutGeo} position={[0, 0, 0.011]}>
         <meshStandardMaterial
-          color={pulpInflamed ? "#D92626" : "#8F2D38"}
-          emissive={pulpInflamed ? "#FF3B30" : "#3B0D14"}
-          emissiveIntensity={pulpInflamed ? 0.85 : 0.2}
-          roughness={0.45}
+          color={pulpInflamed ? "#B91C1C" : "#7F232E"}
+          roughness={0.55}
         />
       </mesh>
 
       {/* 5. Arteries (Red), Veins (Blue) & Nerves (Yellow) */}
       <mesh geometry={vessels.arteryMain}>
-        <meshStandardMaterial
-          color="#E11D48"
-          emissive={pulpInflamed ? "#FF2E55" : "#4C0519"}
-          emissiveIntensity={pulpInflamed ? 0.7 : 0.2}
-          roughness={0.35}
-        />
+        <meshStandardMaterial color="#B91C1C" roughness={0.42} />
       </mesh>
       <mesh geometry={vessels.veinMain}>
-        <meshStandardMaterial color="#2563EB" roughness={0.35} />
+        <meshStandardMaterial color="#1D4ED8" roughness={0.42} />
       </mesh>
       <mesh geometry={vessels.nerveMain}>
-        <meshStandardMaterial
-          color="#FACC15"
-          emissive={pulpInflamed ? "#F59E0B" : "#713F12"}
-          emissiveIntensity={pulpInflamed ? 0.65 : 0.15}
-          roughness={0.35}
-        />
+        <meshStandardMaterial color="#CA8A04" roughness={0.42} />
       </mesh>
       {vessels.branchRight && (
         <mesh geometry={vessels.branchRight}>
-          <meshStandardMaterial color="#E11D48" roughness={0.35} />
+          <meshStandardMaterial color="#B91C1C" roughness={0.42} />
         </mesh>
       )}
 
@@ -515,18 +503,13 @@ export default function AnatomyCutaway({
 
       {issue === "abscess" && (
         <group position={[multiRoot ? rootSpread : 0, -rootLen - 0.06, 0.02]}>
-          <mesh scale={[0.28, 0.25, 0.16]}>
+          <mesh scale={[0.26, 0.23, 0.14]}>
             <sphereGeometry args={[1, 20, 16]} />
-            <meshStandardMaterial
-              color="#F0CA4D"
-              emissive="#D9A021"
-              emissiveIntensity={0.45}
-              roughness={0.35}
-            />
+            <meshStandardMaterial color="#D9B75A" roughness={0.62} />
           </mesh>
-          <mesh scale={[0.38, 0.34, 0.12]}>
+          <mesh scale={[0.36, 0.32, 0.1]}>
             <sphereGeometry args={[1, 20, 16]} />
-            <meshStandardMaterial color="#DC2626" transparent opacity={0.35} />
+            <meshStandardMaterial color="#A83834" transparent opacity={0.32} />
           </mesh>
         </group>
       )}

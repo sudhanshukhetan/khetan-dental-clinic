@@ -9,6 +9,7 @@ import AnatomyCutaway from "@/components/AnatomyCutaway";
 import {
   TOOTH_DIM,
   type ToothDim,
+  buildPalateGeometry,
   buildPulpCanalGeometry,
   buildSculptedGumGeometry,
   getCrownGeometry,
@@ -163,24 +164,18 @@ function FxMesh({
     case "decay":
       return (
         <group>
-          {/* Demineralized chalky white halo on occlusal/incisal surface */}
-          <mesh position={[0, d.h * 0.94, 0]} scale={[1.35, 0.35, 1.35]}>
-            <sphereGeometry args={[d.w * 0.24, 20, 14]} />
-            <meshStandardMaterial color="#DFDCD2" roughness={0.95} transparent opacity={0.85} />
+          {/* Matte chalky-white demineralized enamel margin + dark brown occlusal caries */}
+          <mesh position={[0, d.h * 0.9, 0]} scale={[1.15, 0.25, 1.15]}>
+            <sphereGeometry args={[d.w * 0.22, 20, 14]} />
+            <meshStandardMaterial color="#D6D0C2" roughness={0.95} transparent opacity={0.78} />
           </mesh>
-          {/* Deep dark carious pit */}
-          <mesh position={[0.02, d.h * 0.92, 0.01]} scale={[1.15, 0.45, 1.05]}>
-            <sphereGeometry args={[d.w * 0.17, 20, 14]} />
-            <meshStandardMaterial color="#231208" roughness={0.9} />
+          <mesh position={[0.01, d.h * 0.89, 0.01]} scale={[1.0, 0.3, 0.95]}>
+            <sphereGeometry args={[d.w * 0.14, 20, 14]} />
+            <meshStandardMaterial color="#241309" roughness={0.92} />
           </mesh>
-          {/* Secondary proximal brown caries near contact */}
-          <mesh position={[d.w * 0.46, d.h * 0.56, d.d * 0.08]} scale={[0.65, 1.15, 0.95]}>
-            <sphereGeometry args={[0.13, 16, 12]} />
-            <meshStandardMaterial color="#4A270F" roughness={0.85} />
-          </mesh>
-          <mesh position={[-d.w * 0.42, d.h * 0.36, d.d * 0.26]} scale={[0.75, 0.9, 0.8]}>
-            <sphereGeometry args={[0.09, 14, 12]} />
-            <meshStandardMaterial color="#5E3314" roughness={0.85} />
+          <mesh position={[d.w * 0.42, d.h * 0.54, d.d * 0.06]} scale={[0.45, 0.95, 0.78]}>
+            <sphereGeometry args={[0.11, 16, 12]} />
+            <meshStandardMaterial color="#3F210D" roughness={0.9} />
           </mesh>
         </group>
       );
@@ -188,25 +183,14 @@ function FxMesh({
     case "pulp":
       return (
         <group>
-          {/* Inflamed coronal pulp chamber */}
-          <mesh position={[0, d.h * 0.38, 0]} scale={[d.w * 0.34, d.h * 0.3, d.d * 0.32]}>
+          {/* Natural vascularized crimson pulp chamber & root canals (no neon glow) */}
+          <mesh position={[0, d.h * 0.38, 0]} scale={[d.w * 0.32, d.h * 0.28, d.d * 0.3]}>
             <sphereGeometry args={[1, 20, 16]} />
-            <meshStandardMaterial
-              color="#D92626"
-              emissive="#FF3B30"
-              emissiveIntensity={1.1}
-              roughness={0.35}
-            />
+            <meshStandardMaterial color="#B91C1C" roughness={0.45} />
           </mesh>
-          {/* Branching root canals down every anatomical root */}
           {pulpGeos.map((g, i) => (
             <mesh key={i} geometry={g}>
-              <meshStandardMaterial
-                color="#E53935"
-                emissive="#FF3B30"
-                emissiveIntensity={1.0}
-                roughness={0.3}
-              />
+              <meshStandardMaterial color="#B91C1C" roughness={0.45} />
             </mesh>
           ))}
         </group>
@@ -218,38 +202,18 @@ function FxMesh({
       const apexZ = target.z + target.bendZ;
       return (
         <group>
-          {/* Periapical pus pocket right at the anatomical root tip */}
+          {/* Matte periapical purulent lesion at root apex + subtle mucosal swelling */}
           <mesh position={[apexX, -target.len - 0.04, apexZ]}>
-            <sphereGeometry args={[0.32, 22, 18]} />
-            <meshStandardMaterial
-              color="#F0CA4D"
-              emissive="#D9A021"
-              emissiveIntensity={0.45}
-              roughness={0.4}
-              transparent
-              opacity={0.94}
-            />
+            <sphereGeometry args={[0.26, 22, 18]} />
+            <meshStandardMaterial color="#D9B75A" roughness={0.65} transparent opacity={0.92} />
           </mesh>
-          {/* Soft inflamed radiolucent halo */}
           <mesh position={[apexX, -target.len - 0.04, apexZ]}>
-            <sphereGeometry args={[0.45, 22, 18]} />
-            <meshStandardMaterial
-              color="#E04842"
-              emissive="#C9302C"
-              emissiveIntensity={0.3}
-              transparent
-              opacity={0.32}
-            />
+            <sphereGeometry args={[0.38, 22, 18]} />
+            <meshStandardMaterial color="#A83834" transparent opacity={0.28} roughness={0.75} />
           </mesh>
-          {/* External gumboil (parulis) on labial gingiva */}
-          <mesh position={[0, -0.18, d.d * 0.62]} scale={[1.1, 0.9, 0.72]}>
-            <sphereGeometry args={[0.22, 18, 14]} />
-            <meshStandardMaterial
-              color="#D43F3A"
-              emissive="#A82420"
-              emissiveIntensity={0.25}
-              roughness={0.35}
-            />
+          <mesh position={[0, -0.16, d.d * 0.54]} scale={[0.95, 0.78, 0.55]}>
+            <sphereGeometry args={[0.18, 18, 14]} />
+            <meshStandardMaterial color="#B83B38" roughness={0.42} />
           </mesh>
         </group>
       );
@@ -259,39 +223,20 @@ function FxMesh({
     case "trauma":
       return (
         <group>
-          {/* Jagged vertical enamel fracture line */}
-          <mesh position={[0.02, d.h * 0.62, d.d * 0.45]} rotation={[0.08, 0, 0.22]}>
-            <boxGeometry args={[0.026, d.h * 0.56, 0.03]} />
-            <meshStandardMaterial color="#24150A" roughness={0.9} />
+          {/* Hairline enamel fracture lines */}
+          <mesh position={[0.02, d.h * 0.62, d.d * 0.44]} rotation={[0.08, 0, 0.22]}>
+            <boxGeometry args={[0.018, d.h * 0.52, 0.02]} />
+            <meshStandardMaterial color="#2A190E" roughness={0.92} />
           </mesh>
-          <mesh position={[-0.08, d.h * 0.36, d.d * 0.49]} rotation={[0.06, 0, -0.34]}>
-            <boxGeometry args={[0.02, d.h * 0.34, 0.025]} />
-            <meshStandardMaterial color="#24150A" roughness={0.9} />
-          </mesh>
-          <mesh position={[0.14, d.h * 0.66, d.d * 0.42]} rotation={[0.1, 0, -0.52]}>
-            <boxGeometry args={[0.018, d.h * 0.26, 0.024]} />
-            <meshStandardMaterial color="#3B2313" roughness={0.9} />
+          <mesh position={[-0.06, d.h * 0.36, d.d * 0.47]} rotation={[0.06, 0, -0.32]}>
+            <boxGeometry args={[0.014, d.h * 0.3, 0.018]} />
+            <meshStandardMaterial color="#2A190E" roughness={0.92} />
           </mesh>
           {k === "trauma" && (
-            <>
-              {/* Chipped broken enamel fragment floating just off the edge */}
-              <mesh
-                position={[d.w * 0.42, d.h * 1.12, d.d * 0.34]}
-                rotation={[0.45, 0.35, -0.3]}
-              >
-                <dodecahedronGeometry args={[0.18, 0]} />
-                <meshPhysicalMaterial
-                  color="#F5EFE3"
-                  roughness={0.2}
-                  clearcoat={0.9}
-                />
-              </mesh>
-              {/* Faint dark exposed dentin edge */}
-              <mesh position={[d.w * 0.26, d.h * 0.9, d.d * 0.14]} scale={[1.1, 0.35, 0.8]}>
-                <sphereGeometry args={[0.12, 12, 10]} />
-                <meshStandardMaterial color="#D6BA7C" roughness={0.75} />
-              </mesh>
-            </>
+            <mesh position={[d.w * 0.24, d.h * 0.9, d.d * 0.12]} scale={[0.95, 0.28, 0.7]}>
+              <sphereGeometry args={[0.11, 12, 10]} />
+              <meshStandardMaterial color="#CEB174" roughness={0.78} />
+            </mesh>
           )}
         </group>
       );
@@ -299,64 +244,32 @@ function FxMesh({
     case "gum":
       return (
         <group rotation={[Math.PI / 2, 0, 0]}>
-          {/* Swollen reddened inflamed gingival margin */}
+          {/* Inflamed deep coral-red marginal gingiva + matte calculus band */}
           <mesh position={[0, 0, 0.02]}>
-            <torusGeometry args={[Math.max(d.w, d.d) * 0.5, 0.115, 16, 40]} />
-            <meshStandardMaterial
-              color="#C72B31"
-              emissive="#8F161B"
-              emissiveIntensity={0.22}
-              roughness={0.4}
-            />
+            <torusGeometry args={[Math.max(d.w, d.d) * 0.49, 0.095, 16, 40]} />
+            <meshPhysicalMaterial color="#A82C32" roughness={0.38} clearcoat={0.35} />
           </mesh>
-          {/* Yellowish-tan tartar / calculus band along CEJ */}
-          <mesh position={[0, 0, -0.14]}>
-            <torusGeometry args={[Math.max(d.w, d.d) * 0.45, 0.072, 12, 36]} />
-            <meshStandardMaterial color="#C5AB63" roughness={0.9} />
-          </mesh>
-          {/* Recessed dark periodontal pocket shadow */}
-          <mesh position={[0, 0, 0.14]}>
-            <torusGeometry args={[Math.max(d.w, d.d) * 0.46, 0.032, 8, 32]} />
-            <meshStandardMaterial color="#75171B" roughness={0.9} />
+          <mesh position={[0, 0, -0.13]}>
+            <torusGeometry args={[Math.max(d.w, d.d) * 0.44, 0.058, 12, 36]} />
+            <meshStandardMaterial color="#BFA76A" roughness={0.92} />
           </mesh>
         </group>
       );
 
     case "impact":
       return (
-        <mesh position={[0, d.h * 0.52, 0]} scale={[d.w * 0.78, d.h * 0.68, d.d * 0.78]}>
+        <mesh position={[0, d.h * 0.5, 0]} scale={[d.w * 0.76, d.h * 0.64, d.d * 0.76]}>
           <sphereGeometry args={[1, 24, 18]} />
-          <meshStandardMaterial
-            color="#E38A92"
-            roughness={0.5}
-            transparent
-            opacity={0.48}
-          />
+          <meshPhysicalMaterial color="#D9828A" roughness={0.45} clearcoat={0.25} transparent opacity={0.42} />
         </mesh>
       );
 
     case "peri":
       return (
         <group>
-          {/* Swollen red operculum gum flap covering distal half of wisdom crown */}
-          <mesh
-            position={[0.04, d.h * 0.76, -d.d * 0.24]}
-            scale={[d.w * 0.6, d.h * 0.46, d.d * 0.48]}
-          >
+          <mesh position={[0.04, d.h * 0.74, -d.d * 0.24]} scale={[d.w * 0.56, d.h * 0.42, d.d * 0.44]}>
             <sphereGeometry args={[1, 22, 16]} />
-            <meshStandardMaterial
-              color="#C93B46"
-              emissive="#8F1B25"
-              emissiveIntensity={0.22}
-              roughness={0.42}
-              transparent
-              opacity={0.9}
-            />
-          </mesh>
-          {/* Trapped plaque/debris edge */}
-          <mesh position={[0, d.h * 0.78, 0.08]} scale={[0.9, 0.35, 0.4]}>
-            <sphereGeometry args={[0.14, 12, 10]} />
-            <meshStandardMaterial color="#DDD29B" roughness={0.95} />
+            <meshPhysicalMaterial color="#B53C45" roughness={0.4} clearcoat={0.3} transparent opacity={0.92} />
           </mesh>
         </group>
       );
@@ -365,16 +278,8 @@ function FxMesh({
       const target = rootSpecs[0];
       return (
         <mesh position={[target.x + target.bendX, -target.len * 0.85, target.z + target.bendZ]}>
-          <sphereGeometry args={[0.56, 26, 20]} />
-          <meshPhysicalMaterial
-            color="#6FB2E6"
-            emissive="#3A79B0"
-            emissiveIntensity={0.2}
-            roughness={0.18}
-            clearcoat={0.9}
-            transparent
-            opacity={0.46}
-          />
+          <sphereGeometry args={[0.48, 26, 20]} />
+          <meshPhysicalMaterial color="#88AFC9" roughness={0.35} clearcoat={0.4} transparent opacity={0.42} />
         </mesh>
       );
     }
@@ -527,18 +432,7 @@ function AnatomicalTooth({
         </mesh>
       ))}
 
-      {/* Subtle golden brass selection ring around the CEJ inside Full Jaw mode */}
-      {sel && !isolated && (
-        <mesh rotation={[Math.PI / 2, 0, 0]} position={[0, 0.02, 0]}>
-          <torusGeometry args={[Math.max(d.w, d.d) * 0.56, 0.032, 10, 36]} />
-          <meshStandardMaterial
-            color="#C9A24B"
-            emissive="#B68D40"
-            emissiveIntensity={0.65}
-            roughness={0.25}
-          />
-        </mesh>
-      )}
+      {/* Subtle natural warm highlight on selected tooth (no glowing ring) */}
 
       {/* Healthy internal faint pulp preview when Inspect X-Ray is on with no active issue */}
       {isolated && xrayEnamel && !issue && (
@@ -610,7 +504,7 @@ function SculptedGum({
   const dir = up ? 1 : -1;
   const tex = useMemo(() => getDentalTextures(), []);
 
-  const geo = useMemo(() => {
+  const { geo, palateGeo } = useMemo(() => {
     const p = order.map(
       (f) => new THREE.Vector3(LAYOUT[f].x * sc, gumY(f) + dir * 0.44, LAYOUT[f].z * sc)
     );
@@ -620,13 +514,35 @@ function SculptedGum({
     first.z -= 0.55;
     last.x += 0.55;
     last.z -= 0.55;
-    return buildSculptedGumGeometry([first, ...p, last], up);
+    const pts = [first, ...p, last];
+    return {
+      geo: buildSculptedGumGeometry(pts, up),
+      palateGeo: buildPalateGeometry(pts, up),
+    };
   }, [order, sc, dir, up]);
 
-  useEffect(() => () => geo.dispose(), [geo]);
+  useEffect(() => () => {
+    geo.dispose();
+    palateGeo.dispose();
+  }, [geo, palateGeo]);
 
   return (
     <group>
+      {/* Palatal vault / mandibular floor */}
+      <mesh geometry={palateGeo} receiveShadow>
+        <meshPhysicalMaterial
+          color={up ? "#DA7A85" : "#CF6D78"}
+          map={tex?.gumMap ?? null}
+          bumpMap={tex?.gumBump ?? null}
+          bumpScale={0.02}
+          roughness={0.4}
+          clearcoat={0.38}
+          clearcoatRoughness={0.4}
+          transparent={xray}
+          opacity={xray ? 0.16 : 1}
+          depthWrite={!xray}
+        />
+      </mesh>
       <mesh
         geometry={geo}
         receiveShadow
@@ -806,9 +722,6 @@ function Scene({
   issue,
   xray,
   onPick,
-  spinAt,
-  onSpinEnd,
-  auto,
   model,
   controlsRef,
   cameraGoal,
@@ -822,29 +735,12 @@ function Scene({
   issue: string | null;
   xray: boolean;
   onPick: (f: number) => void;
-  spinAt: number | null;
-  onSpinEnd: () => void;
-  auto: boolean;
   model: string | null;
   controlsRef: React.MutableRefObject<any>;
   cameraGoal: CameraGoal;
   clearGoal: () => void;
 }) {
-  const g = useRef<THREE.Group>(null);
   const effectiveXray = xray || (!!issue && DEEP_ISSUES.has(issue));
-
-  useFrame(() => {
-    if (!g.current) return;
-    if (spinAt) {
-      const t = Math.min(1, (performance.now() - spinAt) / 6000);
-      const e = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
-      g.current.rotation.y = e * Math.PI * 2;
-      if (t >= 1) {
-        g.current.rotation.y = 0;
-        onSpinEnd();
-      }
-    }
-  });
 
   return (
     <>
@@ -893,7 +789,7 @@ function Scene({
       />
       <directionalLight position={[-7, 2, -6]} intensity={0.55} color="#EEF3FF" />
 
-      <group ref={g} position={[0, 0, 0]}>
+      <group position={[0, 0, 0]}>
         {mode === "inspect" && sel ? (
           inspectStyle === "cutaway" ? (
             <AnatomyCutaway
@@ -954,9 +850,6 @@ function Scene({
         enablePan={false}
         minDistance={mode === "inspect" ? 5.2 : 5.5}
         maxDistance={21}
-        enabled={!spinAt}
-        autoRotate={auto && !spinAt}
-        autoRotateSpeed={1.35}
         onStart={clearGoal}
       />
     </>
@@ -1050,8 +943,6 @@ export default function JawViewer() {
   const [showSocket, setShowSocket] = useState(true);
   const [showLabels, setShowLabels] = useState(true);
   const [xray, setXray] = useState(false);
-  const [spinAt, setSpinAt] = useState<number | null>(null);
-  const [auto, setAuto] = useState(false);
   const [model, setModel] = useState<string | null>(null);
   const [cameraGoal, setCameraGoal] = useState<CameraGoal>(null);
   const controlsRef = useRef<any>(null);
@@ -1106,7 +997,6 @@ export default function JawViewer() {
       setSel(11);
     }
     setMode(next);
-    setSpinAt(null);
     resetView(next);
   };
 
@@ -1268,9 +1158,6 @@ export default function JawViewer() {
                 issue={issue}
                 xray={xray}
                 onPick={pick}
-                spinAt={spinAt}
-                onSpinEnd={() => setSpinAt(null)}
-                auto={auto}
                 model={model}
                 controlsRef={controlsRef}
                 cameraGoal={cameraGoal}
@@ -1282,20 +1169,6 @@ export default function JawViewer() {
 
         {/* Camera Controls & Quick Angles */}
         <div className="flex flex-wrap gap-2 items-center">
-          <button
-            className="cta !py-2 !px-4 !text-xs"
-            onClick={() => setSpinAt(performance.now())}
-            disabled={!!spinAt}
-          >
-            ↻ Rotate 360°
-          </button>
-          <button
-            className="pill !py-1.5 !px-3.5 !text-xs"
-            aria-pressed={auto}
-            onClick={() => setAuto(!auto)}
-          >
-            Auto-rotate
-          </button>
           <button
             className="pill !py-1.5 !px-3.5 !text-xs"
             onClick={() => resetView(mode)}
