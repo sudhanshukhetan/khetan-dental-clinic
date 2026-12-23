@@ -193,13 +193,13 @@ export default function Home() {
 
       <header className="py-10 sm:py-14 text-center">
         <p className="text-brass tracking-widest text-xs uppercase">
-          Raha, Nagaon · Assam 782103
+          Raha New Chariali · Nagaon, Assam 782103
         </p>
         <h1 className="font-display text-4xl sm:text-6xl font-semibold mt-3 tracking-tight">
           Khetan Dental Care
         </h1>
         <p className="mt-3 text-sm sm:text-base opacity-80">
-          Led by Dr. Prachi Khetan, BDS · near AGVB Bank
+          Led by Dr. Prachi Khetan, BDS · Near Assam Gramin Vikas Bank, Raha New Chariali
         </p>
         <p className="mt-2 inline-flex items-center gap-1.5 rounded-full border border-brass/35 bg-white/80 px-3.5 py-1 text-xs font-medium text-ink">
           <span className="size-1.5 rounded-full bg-emerald-600" aria-hidden />
@@ -348,8 +348,19 @@ export default function Home() {
       <PatientInbox user={user} compact />
 
       <footer className="mt-16 text-center text-xs opacity-60 space-y-1">
-        <p>© Khetan Dental Care · Raha, Nagaon, Assam 782103 · Open all days, 10:00 AM – 7:00 PM</p>
         <p>
+          © Khetan Dental Care · Raha New Chariali, near Assam Gramin Vikas Bank, Raha, Nagaon, Assam 782103 · Open all days, 10:00 AM – 7:00 PM
+        </p>
+        <p>
+          <a
+            href="https://maps.google.com/?q=Raha+New+Chariali+Assam+Gramin+Vikas+Bank+Raha+Nagaon+Assam+782103"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="underline hover:opacity-100"
+          >
+            Directions on Google Maps
+          </a>
+          {" · "}
           <Link href="/admin" className="underline hover:opacity-100">
             Doctor Portal
           </Link>
