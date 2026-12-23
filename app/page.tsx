@@ -8,6 +8,7 @@ import { SERVICES, SKILLS } from "@/lib/data";
 import { validateIndianPhone } from "@/lib/phone";
 import PhoneInput from "@/components/PhoneInput";
 import GoogleAuthButton from "@/components/GoogleAuthButton";
+import PatientInbox from "@/components/PatientInbox";
 import {
   type Slot,
   bookAppointment,
@@ -107,6 +108,9 @@ export default function Home() {
             <a href="#ask" className="opacity-75 hover:opacity-100 transition">
               Ask
             </a>
+            <Link href="/status" className="opacity-75 hover:opacity-100 transition">
+              Status
+            </Link>
             <GoogleAuthButton onUserChange={setUser} />
             <Link
               href="/admin"
@@ -169,6 +173,13 @@ export default function Home() {
             >
               Ask the Doctor
             </a>
+            <Link
+              href="/status"
+              onClick={() => setMenuOpen(false)}
+              className="rounded-xl px-3 py-2.5 hover:bg-cream transition"
+            >
+              My Appointments &amp; Messages
+            </Link>
             <Link
               href="/admin"
               onClick={() => setMenuOpen(false)}
@@ -332,6 +343,10 @@ export default function Home() {
 
       <Ask user={user} />
 
+      <Divider />
+
+      <PatientInbox user={user} compact />
+
       <footer className="mt-16 text-center text-xs opacity-60 space-y-1">
         <p>© Khetan Dental Care · Raha, Nagaon, Assam 782103 · Open all days, 10:00 AM – 7:00 PM</p>
         <p>
@@ -424,6 +439,7 @@ function Booking({
         slotId: sel.id,
         service: f.service,
         notes: f.notes,
+        uid: user?.uid,
       });
       const text = `Khetan Dental Care booking\nID: ${id}\nName: ${name}\nPhone: ${phone}\nService: ${f.service}\nDate: ${f.date} at ${sel.time}`;
       const url = `https://wa.me/${WA}?text=${encodeURIComponent(text)}`;
@@ -605,8 +621,13 @@ function Ask({ user }: { user: User | null }) {
     }
     setBusy(true);
     try {
-      await submitQuery({ name: q.name, phone: phoneCheck.normalized, question: q.question });
-      setM("Sent. Dr. Prachi will review it.");
+      const qid = await submitQuery({
+        name: q.name,
+        phone: phoneCheck.normalized,
+        question: q.question,
+        uid: user?.uid,
+      });
+      setM(`Sent (ID ${qid}). Dr. Prachi's reply will appear below in My Appointments & Doctor Messages.`);
       setQ({ name: "", phone: "", question: "" });
     } catch (err: any) {
       setM(

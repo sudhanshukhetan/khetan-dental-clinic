@@ -481,7 +481,7 @@ function Appts() {
             {x.service}
             {x.notes ? ` — ${x.notes}` : ""}
           </div>
-          <div className="flex gap-2 flex-wrap">
+          <div className="flex gap-2 flex-wrap items-center">
             {["Pending", "Confirmed", "Completed", "Cancelled"].map((s) => (
               <button
                 key={s}
@@ -496,11 +496,33 @@ function Appts() {
                 {s}
               </button>
             ))}
+            <a
+              className="pill !border-emerald-300 !text-emerald-800 hover:!bg-emerald-50"
+              target="_blank"
+              rel="noopener noreferrer"
+              href={`https://wa.me/91${x.phone}?text=${encodeURIComponent(
+                `Khetan Dental Care update\nBooking ID: ${x.id}\nDate: ${x.date} at ${x.time}\nStatus: ${x.status}${
+                  x.patientMessage ? `\nMessage from Dr. Prachi: ${x.patientMessage}` : ""
+                }\nCheck live status: https://khetan-dental-clinic.vercel.app/status?id=${x.id}`
+              )}`}
+            >
+              Notify on WhatsApp
+            </a>
           </div>
+          <input
+            className="inp"
+            placeholder="Message to patient (shown live on website & WhatsApp)"
+            defaultValue={x.patientMessage}
+            onBlur={(e) =>
+              updateAppointment(x.id, {
+                patientMessage: clean(e.target.value, 500),
+              }).catch((err) => setErrMsg(friendlyFirestoreError(err)))
+            }
+          />
           <textarea
             className="inp"
             rows={2}
-            placeholder="Clinical notes / visit history"
+            placeholder="Private clinical notes / visit history (doctor only)"
             defaultValue={x.clinical}
             onBlur={(e) =>
               updateAppointment(x.id, {
@@ -696,7 +718,7 @@ function SvcQ() {
                   target="_blank"
                   rel="noopener noreferrer"
                   href={`https://wa.me/91${x.phone}?text=${encodeURIComponent(
-                    x.reply ?? ""
+                    `Khetan Dental Care — Reply from Dr. Prachi:\n${x.reply ?? ""}\nView on site: https://khetan-dental-clinic.vercel.app/status`
                   )}`}
                 >
                   Reply on WhatsApp

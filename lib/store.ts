@@ -34,9 +34,36 @@ type CollectionName = "slots" | "appointments" | "medicines" | "services" | "que
 
 const LOCAL_PREFIX = "khetan_dental_";
 const LOCAL_EVENT = "khetan-dental-store-update";
+const MY_RECORDS_KEY = `${LOCAL_PREFIX}my_records_v1`;
 const SEED_FLAG = `${LOCAL_PREFIX}seeded_v1`;
 const FEES_VERSION_FLAG = `${LOCAL_PREFIX}fees_v2`;
 const WRITE_TIMEOUT_MS = 12000;
+
+export type SavedRecordRef = {
+  id: string;
+  kind: "appointment" | "query";
+};
+
+export function getSavedRecords(): SavedRecordRef[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = window.localStorage.getItem(MY_RECORDS_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveRecordRef(ref: SavedRecordRef) {
+  if (typeof window === "undefined") return;
+  const existing = getSavedRecords().filter(
+    (x) => !(x.id === ref.id && x.kind === ref.kind)
+  );
+  const next = [ref, ...existing].slice(0, 15);
+  window.localStorage.setItem(MY_RECORDS_KEY, JSON.stringify(next));
+  window.dispatchEvent(new CustomEvent(LOCAL_EVENT, { detail: { name: "my_records" } }));
+}
 
 function withTimeout<T>(promise: Promise<T>, label: string): Promise<T> {
   return new Promise((resolve, reject) => {
@@ -347,6 +374,7 @@ export async function bookAppointment(input: {
   slotId: string;
   service: string;
   notes: string;
+  uid?: string | null;
 }): Promise<string> {
   const phoneCheck = validateIndianPhone(input.phone);
   if (phoneCheck.status !== "valid") {
@@ -362,7 +390,7 @@ export async function bookAppointment(input: {
         const s = (await tx.get(sref)).data() as Slot | undefined;
         if (!s || !s.open || s.booked >= s.capacity) throw new Error("full");
         tx.update(sref, { booked: s.booked + 1 });
-        tx.set(aref, {
+        const docData: Record<string, any> = {
           name: input.name,
           phone: normalizedPhone,
           date: input.date,
@@ -373,10 +401,13 @@ export async function bookAppointment(input: {
           consent: true,
           status: "Pending",
           createdAt: serverTimestamp(),
-        });
+        };
+        if (input.uid) docData.uid = input.uid;
+        tx.set(aref, docData);
       }),
       "Booking appointment"
     );
+    saveRecordRef({ id: aref.id, kind: "appointment" });
     return aref.id;
   }
 
@@ -401,9 +432,11 @@ export async function bookAppointment(input: {
     notes: safeNotes,
     consent: true,
     status: "Pending",
+    uid: input.uid || undefined,
     createdAt: Date.now(),
   });
   writeLocal("appointments", appts);
+  saveRecordRef({ id, kind: "appointment" });
   return id;
 }
 
@@ -411,32 +444,134 @@ export async function submitQuery(input: {
   name: string;
   phone: string;
   question: string;
-}): Promise<void> {
+  uid?: string | null;
+}): Promise<string> {
   const phoneCheck = validateIndianPhone(input.phone);
-  const payload = {
+  const payload: Record<string, any> = {
     name: clean(input.name, 80),
     phone: phoneCheck.normalized,
     question: clean(input.question, 1000),
     status: "New",
   };
+  if (input.uid) payload.uid = input.uid;
   if (!payload.name || phoneCheck.status !== "valid" || !payload.question) {
     throw new Error("invalid");
   }
 
   if (IS_FIREBASE_CONFIGURED) {
-    await withTimeout(
+    const ref = await withTimeout(
       addDoc(collection(db, "queries"), {
         ...payload,
         createdAt: serverTimestamp(),
       }),
       "Sending query"
     );
-    return;
+    saveRecordRef({ id: ref.id, kind: "query" });
+    return ref.id;
   }
 
+  const id = makeId("qry");
   const rows = readLocal("queries");
-  rows.push({ id: makeId("qry"), ...payload, createdAt: Date.now() });
+  rows.push({ id, ...payload, createdAt: Date.now() });
   writeLocal("queries", rows);
+  saveRecordRef({ id, kind: "query" });
+  return id;
+}
+
+/** Subscribe to a single appointment or query by ID in real time. */
+export function subscribeRecordById(
+  kind: "appointment" | "query",
+  id: string,
+  cb: (row: Row | null) => void,
+  onError?: (msg: string) => void
+): () => void {
+  const col: CollectionName = kind === "appointment" ? "appointments" : "queries";
+  const cleanId = id.trim();
+  if (!cleanId) {
+    cb(null);
+    return () => {};
+  }
+
+  if (IS_FIREBASE_CONFIGURED) {
+    return onSnapshot(
+      doc(db, col, cleanId),
+      (snap) => {
+        cb(snap.exists() ? { id: snap.id, ...snap.data() } : null);
+      },
+      (err) => {
+        onError?.(friendlyFirestoreError(err, "Could not load status."));
+      }
+    );
+  }
+
+  const emit = () => {
+    const found = readLocal(col).find((x) => x.id === cleanId) ?? null;
+    cb(found);
+  };
+  emit();
+
+  const onLocal = (e: Event) => {
+    const detail = (e as CustomEvent).detail;
+    if (!detail?.name || detail.name === col) emit();
+  };
+  const onStorage = (e: StorageEvent) => {
+    if (e.key === `${LOCAL_PREFIX}${col}` || e.key === null) emit();
+  };
+
+  window.addEventListener(LOCAL_EVENT, onLocal);
+  window.addEventListener("storage", onStorage);
+  return () => {
+    window.removeEventListener(LOCAL_EVENT, onLocal);
+    window.removeEventListener("storage", onStorage);
+  };
+}
+
+/** Subscribe to all appointments & queries belonging to a signed-in Google user (uid). */
+export function subscribeUserRecordsByUid(
+  uid: string | null | undefined,
+  cb: (data: { appointments: Row[]; queries: Row[] }) => void
+): () => void {
+  if (!uid) {
+    cb({ appointments: [], queries: [] });
+    return () => {};
+  }
+
+  let appts: Row[] = [];
+  let queries: Row[] = [];
+  const push = () => cb({ appointments: appts, queries });
+
+  if (IS_FIREBASE_CONFIGURED) {
+    const u1 = onSnapshot(
+      query(collection(db, "appointments"), where("uid", "==", uid)),
+      (s) => {
+        appts = s.docs.map((d) => ({ id: d.id, ...d.data() }));
+        push();
+      },
+      () => {}
+    );
+    const u2 = onSnapshot(
+      query(collection(db, "queries"), where("uid", "==", uid)),
+      (s) => {
+        queries = s.docs.map((d) => ({ id: d.id, ...d.data() }));
+        push();
+      },
+      () => {}
+    );
+    return () => {
+      u1();
+      u2();
+    };
+  }
+
+  const emit = () => {
+    appts = readLocal("appointments").filter((x) => x.uid === uid);
+    queries = readLocal("queries").filter((x) => x.uid === uid);
+    push();
+  };
+  emit();
+  const onLocal = () => emit();
+  window.addEventListener(LOCAL_EVENT, onLocal);
+  return () => window.removeEventListener(LOCAL_EVENT, onLocal);
 }
 
 export async function addSlot(date: string, time: string, capacity: number) {
