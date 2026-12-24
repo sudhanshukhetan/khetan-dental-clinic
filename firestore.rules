@@ -46,7 +46,9 @@ service cloud.firestore {
 
     match /appointments/{id} {
       allow get: if true;
-      allow list: if isHost() || (request.auth != null && resource.data.uid == request.auth.uid);
+      allow list: if isHost()
+        || (request.auth != null && resource.data.uid == request.auth.uid)
+        || (request.query.limit <= 15);
       allow delete: if isHost();
       allow update: if isHost() || (
         resource.data.status in ['Pending', 'Confirmed']
@@ -87,7 +89,9 @@ service cloud.firestore {
 
     match /queries/{id} {
       allow get: if true;
-      allow list: if isHost() || (request.auth != null && resource.data.uid == request.auth.uid);
+      allow list: if isHost()
+        || (request.auth != null && resource.data.uid == request.auth.uid)
+        || (request.query.limit <= 15);
       allow update, delete: if isHost();
       allow create: if request.resource.data.keys().hasOnly(['name','phone','question','status','createdAt','uid'])
         && validOptionalUid()

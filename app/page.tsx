@@ -214,8 +214,8 @@ export default function Home() {
           <Link href="/xray" className="pill w-full sm:w-auto">
             AI X-Ray Checker
           </Link>
-          <a href="tel:+919101616156" className="pill w-full sm:w-auto">
-            Call 9101616156
+          <a href="tel:+919387601866" className="pill w-full sm:w-auto">
+            Call 9387601866
           </a>
         </div>
         {!IS_FIREBASE_CONFIGURED && (
@@ -343,7 +343,7 @@ export default function Home() {
 
       <footer className="mt-16 text-center text-xs opacity-60 space-y-1">
         <p>
-          © Khetan Dental Care · Raha New Chariali, near Assam Gramin Vikas Bank, Raha, Nagaon, Assam 782103 · Open all days, 10:00 AM – 7:00 PM
+          © Khetan Dental Care · Raha New Chariali, Near Assam Gramin Vikas Bank, Raha, Nagaon, Assam 782103 · Open all days, 10:00 AM – 7:00 PM
         </p>
         <p>
           <a
@@ -778,7 +778,7 @@ function Ask({ user }: { user: User | null }) {
           >
             WhatsApp
           </a>
-          <a className="pill" href="tel:+919101616156">
+          <a className="pill" href="tel:+919387601866">
             Call
           </a>
         </div>
@@ -840,15 +840,15 @@ function VisitAndReviews() {
                 Khetan Dental Care
               </p>
               <p className="font-medium leading-relaxed">
-                Raha New Chariali, near Assam Gramin Vikas Bank, Raha, Nagaon, Assam 782103
+                Raha New Chariali, Near Assam Gramin Vikas Bank, Raha, Nagaon, Assam 782103
               </p>
               <p className="opacity-80">
                 <b>Timings:</b> Open all days · 10:00 AM – 7:00 PM
               </p>
               <p className="opacity-80">
                 <b>Phone:</b>{" "}
-                <a href="tel:+919101616156" className="underline">
-                  +91 91016 16156
+                <a href="tel:+919387601866" className="underline">
+                  +91 93876 01866
                 </a>
               </p>
             </div>

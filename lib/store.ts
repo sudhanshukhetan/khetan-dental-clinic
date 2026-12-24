@@ -6,6 +6,7 @@ import {
   getDocs,
   query,
   where,
+  limit,
   runTransaction,
   addDoc,
   setDoc,
@@ -572,6 +573,61 @@ export function subscribeUserRecordsByUid(
   const onLocal = () => emit();
   window.addEventListener(LOCAL_EVENT, onLocal);
   return () => window.removeEventListener(LOCAL_EVENT, onLocal);
+}
+
+/** Subscribe to appointments & queries matching a 10-digit phone number in real time. */
+export function subscribeRecordsByPhone(
+  phone: string,
+  cb: (data: { appointments: Row[]; queries: Row[] }) => void,
+  onError?: (msg: string) => void
+): () => void {
+  const phoneCheck = validateIndianPhone(phone);
+  if (phoneCheck.status !== "valid") {
+    cb({ appointments: [], queries: [] });
+    return () => {};
+  }
+  const normalized = phoneCheck.normalized;
+
+  let appts: Row[] = [];
+  let queries: Row[] = [];
+  const push = () => cb({ appointments: appts, queries });
+
+  if (IS_FIREBASE_CONFIGURED) {
+    const u1 = onSnapshot(
+      query(collection(db, "appointments"), where("phone", "==", normalized), limit(15)),
+      (s) => {
+        appts = s.docs.map((d) => ({ id: d.id, ...d.data() }));
+        push();
+      },
+      (err) => onError?.(friendlyFirestoreError(err, "Could not look up appointments."))
+    );
+    const u2 = onSnapshot(
+      query(collection(db, "queries"), where("phone", "==", normalized), limit(15)),
+      (s) => {
+        queries = s.docs.map((d) => ({ id: d.id, ...d.data() }));
+        push();
+      },
+      (err) => onError?.(friendlyFirestoreError(err, "Could not look up queries."))
+    );
+    return () => {
+      u1();
+      u2();
+    };
+  }
+
+  const emit = () => {
+    appts = readLocal("appointments").filter((x) => x.phone === normalized);
+    queries = readLocal("queries").filter((x) => x.phone === normalized);
+    push();
+  };
+  emit();
+  const onLocal = () => emit();
+  window.addEventListener(LOCAL_EVENT, onLocal);
+  window.addEventListener("storage", onLocal);
+  return () => {
+    window.removeEventListener(LOCAL_EVENT, onLocal);
+    window.removeEventListener("storage", onLocal);
+  };
 }
 
 export async function addSlot(date: string, time: string, capacity: number) {

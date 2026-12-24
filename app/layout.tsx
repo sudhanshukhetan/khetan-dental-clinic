@@ -10,7 +10,7 @@ export const viewport: Viewport = {
 export const metadata: Metadata = {
   title: "Khetan Dental Care — Dr. Prachi Khetan, BDS | Raha New Chariali, Nagaon",
   description:
-    "Khetan Dental Care at Raha New Chariali, near Assam Gramin Vikas Bank, Raha, Nagaon, Assam 782103. Led by Dr. Prachi Khetan, BDS. Open all days, 10:00 AM – 7:00 PM.",
+    "Khetan Dental Care at Raha New Chariali, Near Assam Gramin Vikas Bank, Raha, Nagaon, Assam 782103. Led by Dr. Prachi Khetan, BDS. Open all days, 10:00 AM – 7:00 PM.",
 };
 
 export default function RootLayout({

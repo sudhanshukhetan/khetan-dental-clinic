@@ -10,7 +10,7 @@ import {
 } from "firebase/auth";
 import { getFirestore, type Firestore } from "firebase/firestore";
 
-export const WA = "919101616156";
+export const WA = "919387601866";
 export const HOST_EMAIL = "dr.prachikhetan.bds18@gmail.com";
 
 export function clean(v: unknown, max: number): string {
