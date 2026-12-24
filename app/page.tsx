@@ -350,7 +350,7 @@ export default function Home() {
         </p>
         <p>
           <a
-            href="https://maps.google.com/?q=Raha+New+Chariali+Assam+Gramin+Vikas+Bank+Raha+Nagaon+Assam+782103"
+            href="https://maps.app.goo.gl/H1EUvF9p2M2Lp4po9"
             target="_blank"
             rel="noopener noreferrer"
             className="underline hover:opacity-100"
@@ -820,8 +820,8 @@ const CLINIC_HIGHLIGHTS = [
 ];
 
 function VisitAndReviews() {
-  const mapQuery =
-    "Assam+Gramin+Vikash+Bank+Raha+Nagaon+Assam+782103";
+  const mapUrl = "https://maps.app.goo.gl/H1EUvF9p2M2Lp4po9";
+  const mapQuery = "Assam+Gramin+Vikash+Bank+Raha+Nagaon+Assam+782103";
   return (
     <section className="space-y-8">
       {/* Visit the Clinic + Google Maps Embed */}
@@ -857,7 +857,7 @@ function VisitAndReviews() {
             </div>
             <div className="flex flex-wrap gap-2">
               <a
-                href={`https://maps.google.com/?q=${mapQuery}`}
+                href={mapUrl}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="cta !py-2 !px-4 !text-xs"
@@ -889,7 +889,7 @@ function VisitAndReviews() {
             </p>
           </div>
           <a
-            href={`https://maps.google.com/?q=${mapQuery}`}
+            href={mapUrl}
             target="_blank"
             rel="noopener noreferrer"
             className="pill !py-1.5 !px-4 !text-xs"
