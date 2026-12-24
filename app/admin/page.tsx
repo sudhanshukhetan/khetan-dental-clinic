@@ -17,6 +17,8 @@ import {
   type Row,
   subscribeCollection,
   friendlyFirestoreError,
+  isSlotExpired,
+  isPastBooking,
   addSlot,
   toggleSlotOpen,
   removeSlot,
@@ -288,6 +290,16 @@ function Slots() {
     setD((prev) => prev || getLocalTodayISO());
   }, []);
 
+  // Automatically remove slots whose date/time has already passed
+  const activeSlots = slots.filter((s) => !isSlotExpired(s.date, s.time));
+  useEffect(() => {
+    const expired = slots.filter((s) => isSlotExpired(s.date, s.time));
+    if (!expired.length) return;
+    expired.forEach((s) => {
+      removeSlot(s.id).catch(() => {});
+    });
+  }, [slots]);
+
   async function handleAdd() {
     if (!d) return setMsg("Please select a date first.");
     setMsg("");
@@ -370,12 +382,12 @@ function Slots() {
         </p>
       )}
 
-      {!slots.length && !error && (
-        <p className="text-sm opacity-70">No slots yet. Add one above.</p>
+      {!activeSlots.length && !error && (
+        <p className="text-sm opacity-70">No upcoming slots yet. Add one above.</p>
       )}
 
       <div className="grid gap-2">
-        {slots.map((s) => (
+        {activeSlots.map((s) => (
           <div
             key={s.id}
             className="card p-3 flex justify-between items-center gap-2 flex-wrap"
@@ -418,18 +430,26 @@ function Slots() {
 function Appts() {
   const { rows: a, error } = useCol("appointments", "createdAt");
   const [q, setQ] = useState("");
-  const [statusFilter, setStatusFilter] = useState<string>("All");
+  const [statusFilter, setStatusFilter] = useState<string>("Active");
   const [errMsg, setErrMsg] = useState("");
-  const counts = {
-    All: a.length,
-    Pending: a.filter((x) => x.status === "Pending").length,
-    Confirmed: a.filter((x) => x.status === "Confirmed").length,
-    Completed: a.filter((x) => x.status === "Completed").length,
-    Cancelled: a.filter((x) => x.status === "Cancelled").length,
+  const activeRows = a.filter((x) => !isPastBooking(x));
+  const pastRows = a.filter((x) => isPastBooking(x));
+  const counts: Record<string, number> = {
+    Active: activeRows.length,
+    Pending: activeRows.filter((x) => x.status === "Pending").length,
+    Confirmed: activeRows.filter((x) => x.status === "Confirmed").length,
+    Completed: activeRows.filter((x) => x.status === "Completed").length,
+    Cancelled: activeRows.filter((x) => x.status === "Cancelled").length,
+    Past: pastRows.length,
   };
-  const list = [...a]
+  const sourceList = statusFilter === "Past" ? pastRows : activeRows;
+  const list = [...sourceList]
     .reverse()
-    .filter((x) => statusFilter === "All" || x.status === statusFilter)
+    .filter((x) =>
+      statusFilter === "Active" || statusFilter === "Past"
+        ? true
+        : x.status === statusFilter
+    )
     .filter((x) =>
       `${x.name ?? ""} ${x.phone ?? ""} ${x.service ?? ""}`
         .toLowerCase()
@@ -485,7 +505,7 @@ function Appts() {
         </p>
       )}
       <div className="flex gap-1.5 overflow-x-auto pb-1">
-        {(["All", "Pending", "Confirmed", "Completed", "Cancelled"] as const).map((st) => (
+        {(["Active", "Pending", "Confirmed", "Completed", "Cancelled", "Past"] as const).map((st) => (
           <button
             key={st}
             type="button"
@@ -493,7 +513,7 @@ function Appts() {
             aria-pressed={statusFilter === st}
             onClick={() => setStatusFilter(st)}
           >
-            {st} ({counts[st]})
+            {st === "Past" ? "Past (>1d)" : st} ({counts[st]})
           </button>
         ))}
       </div>
@@ -536,9 +556,10 @@ function Appts() {
                 className="pill"
                 aria-pressed={x.status === s}
                 onClick={() =>
-                  updateAppointment(x.id, { status: s }).catch((e) =>
-                    setErrMsg(friendlyFirestoreError(e))
-                  )
+                  updateAppointment(x.id, {
+                    status: s,
+                    statusUpdatedAt: Date.now(),
+                  }).catch((e) => setErrMsg(friendlyFirestoreError(e)))
                 }
               >
                 {s}

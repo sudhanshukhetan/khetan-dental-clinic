@@ -9,6 +9,7 @@ import {
   type Slot,
   cancelPatientAppointment,
   friendlyFirestoreError,
+  isPastBooking,
   reschedulePatientAppointment,
   subscribeOpenDates,
   subscribeOpenSlotsForDate,
@@ -452,13 +453,23 @@ export default function PatientInbox({
       )}
 
       {activePhoneLookup && phoneData && (phoneData.appointments.length > 0 || phoneData.queries.length > 0) && (
-        <div className="space-y-3">
-          {phoneData.appointments.map((a) => (
+        <div className="space-y-4">
+          {phoneData.appointments.filter((a) => !isPastBooking(a)).map((a) => (
             <RecordCard key={`apt:${a.id}`} kind="appointment" row={a} verifiedPhone={activePhoneLookup} />
           ))}
           {phoneData.queries.map((q) => (
             <RecordCard key={`qry:${q.id}`} kind="query" row={q} verifiedPhone={activePhoneLookup} />
           ))}
+          {phoneData.appointments.some((a) => isPastBooking(a)) && (
+            <div className="space-y-2.5 pt-2">
+              <p className="text-xs font-semibold uppercase tracking-wider opacity-65">
+                Past Bookings
+              </p>
+              {phoneData.appointments.filter((a) => isPastBooking(a)).map((a) => (
+                <RecordCard key={`past:${a.id}`} kind="appointment" row={a} verifiedPhone={activePhoneLookup} />
+              ))}
+            </div>
+          )}
         </div>
       )}
 
@@ -467,9 +478,23 @@ export default function PatientInbox({
           <h2 className="font-display text-2xl font-semibold">
             Your Google Account Bookings &amp; Queries
           </h2>
-          {signedInRecords.map(({ kind, row }) => (
-            <RecordCard key={`${kind}:${row.id}`} kind={kind} row={row} />
-          ))}
+          {signedInRecords
+            .filter(({ kind, row }) => kind !== "appointment" || !isPastBooking(row))
+            .map(({ kind, row }) => (
+              <RecordCard key={`${kind}:${row.id}`} kind={kind} row={row} />
+            ))}
+          {signedInRecords.some(({ kind, row }) => kind === "appointment" && isPastBooking(row)) && (
+            <div className="space-y-2.5 pt-2">
+              <p className="text-xs font-semibold uppercase tracking-wider opacity-65">
+                Past Bookings
+              </p>
+              {signedInRecords
+                .filter(({ kind, row }) => kind === "appointment" && isPastBooking(row))
+                .map(({ kind, row }) => (
+                  <RecordCard key={`past:${kind}:${row.id}`} kind={kind} row={row} />
+                ))}
+            </div>
+          )}
         </div>
       )}
     </section>

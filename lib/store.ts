@@ -66,6 +66,32 @@ export function saveRecordRef(ref: SavedRecordRef) {
   window.dispatchEvent(new CustomEvent(LOCAL_EVENT, { detail: { name: "my_records" } }));
 }
 
+export function isSlotExpired(date: string, time: string, now = Date.now()): boolean {
+  if (!date || !time) return false;
+  const dt = new Date(`${date}T${time}:00`);
+  if (Number.isNaN(dt.getTime())) return false;
+  return dt.getTime() <= now;
+}
+
+/** Returns true when a Completed or Cancelled booking is older than 1 day (24 hours). */
+export function isPastBooking(apt: Row, now = Date.now()): boolean {
+  if (apt.status !== "Completed" && apt.status !== "Cancelled") return false;
+  const ONE_DAY_MS = 24 * 60 * 60 * 1000;
+  if (typeof apt.statusUpdatedAt === "number") {
+    return now - apt.statusUpdatedAt >= ONE_DAY_MS;
+  }
+  if (apt.statusUpdatedAt?.seconds) {
+    return now - apt.statusUpdatedAt.seconds * 1000 >= ONE_DAY_MS;
+  }
+  if (apt.date && apt.time) {
+    const dt = new Date(`${apt.date}T${apt.time}:00`);
+    if (!Number.isNaN(dt.getTime())) {
+      return now - dt.getTime() >= ONE_DAY_MS;
+    }
+  }
+  return false;
+}
+
 function withTimeout<T>(promise: Promise<T>, label: string): Promise<T> {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
@@ -260,7 +286,7 @@ export function subscribeOpenSlotsForDate(
       (snap) => {
         const list = snap.docs
           .map((d) => ({ id: d.id, ...(d.data() as Omit<Slot, "id">) }))
-          .filter((x) => x.booked < x.capacity)
+          .filter((x) => x.booked < x.capacity && !isSlotExpired(x.date, x.time))
           .sort((a, b) => a.time.localeCompare(b.time));
         cb(list);
       },
@@ -274,7 +300,13 @@ export function subscribeOpenSlotsForDate(
     const rows = readLocal("slots") as Slot[];
     cb(
       rows
-        .filter((x) => x.date === date && x.open && x.booked < x.capacity)
+        .filter(
+          (x) =>
+            x.date === date &&
+            x.open &&
+            x.booked < x.capacity &&
+            !isSlotExpired(x.date, x.time)
+        )
         .sort((a, b) => a.time.localeCompare(b.time))
     );
   };
@@ -304,7 +336,7 @@ export function subscribeOpenDates(
   const aggregate = (rows: Slot[]) => {
     const counts = new Map<string, number>();
     for (const s of rows) {
-      if (!s.open || s.booked >= s.capacity) continue;
+      if (!s.open || s.booked >= s.capacity || isSlotExpired(s.date, s.time)) continue;
       if (minDate && s.date < minDate) continue;
       counts.set(s.date, (counts.get(s.date) ?? 0) + (s.capacity - s.booked));
     }
@@ -357,13 +389,19 @@ export async function getOpenSlotsForDate(date: string): Promise<Slot[]> {
     );
     return s.docs
       .map((d) => ({ id: d.id, ...(d.data() as Omit<Slot, "id">) }))
-      .filter((x) => x.booked < x.capacity)
+      .filter((x) => x.booked < x.capacity && !isSlotExpired(x.date, x.time))
       .sort((a, b) => a.time.localeCompare(b.time));
   }
 
   const rows = readLocal("slots") as Slot[];
   return rows
-    .filter((x) => x.date === date && x.open && x.booked < x.capacity)
+    .filter(
+      (x) =>
+        x.date === date &&
+        x.open &&
+        x.booked < x.capacity &&
+        !isSlotExpired(x.date, x.time)
+    )
     .sort((a, b) => a.time.localeCompare(b.time));
 }
 
@@ -377,6 +415,9 @@ export async function bookAppointment(input: {
   notes: string;
   uid?: string | null;
 }): Promise<string> {
+  if (isSlotExpired(input.date, input.time)) {
+    throw new Error("That slot time has already passed — please pick a later slot.");
+  }
   const phoneCheck = validateIndianPhone(input.phone);
   if (phoneCheck.status !== "valid") {
     throw new Error("invalid_phone");
