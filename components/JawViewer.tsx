@@ -1334,11 +1334,7 @@ export default function JawViewer() {
                     ))}
                   </ul>
                 </div>
-                <p className="text-sm pt-1 border-t border-line/70">
-                  <b className="text-brass">Indicative fee:</b> {is.f}.{" "}
-                  <span className="opacity-70 text-xs">Confirmed after examination.</span>
-                </p>
-                <a href="/#book" className="cta inline-flex mt-1">
+                <a href="/#book" className="cta inline-flex mt-2">
                   Book a check-up
                 </a>
               </div>

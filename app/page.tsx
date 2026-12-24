@@ -142,7 +142,7 @@ export default function Home() {
               onClick={() => setMenuOpen(false)}
               className="rounded-xl px-3 py-2.5 hover:bg-cream transition"
             >
-              Services &amp; Indicative Fees
+              Services &amp; Treatments
             </a>
             <Link
               href="/teeth"
@@ -229,21 +229,19 @@ export default function Home() {
 
       <section id="services">
         <h2 className="font-display text-3xl font-semibold mb-1">
-          Services &amp; indicative fees
+          Services &amp; treatments
         </h2>
         <p className="text-sm opacity-70 mb-5">
-          Estimates only — final fee is confirmed after clinical examination.
+          Personalised dental care — treatment plan is confirmed after clinical examination.
         </p>
         <div className="grid sm:grid-cols-2 gap-3">
-          {services.map(([n, f]) => (
+          {services.map(([n]) => (
             <div
               key={n}
-              className="card p-4 flex justify-between items-center gap-3"
+              className="card p-4 flex items-center gap-3"
             >
-              <span className="text-sm sm:text-base">{n}</span>
-              <b className="text-brass whitespace-nowrap text-sm sm:text-base">
-                {f}
-              </b>
+              <span className="size-2 rounded-full bg-brass shrink-0" aria-hidden />
+              <span className="text-sm sm:text-base font-medium">{n}</span>
             </div>
           ))}
         </div>
@@ -818,7 +816,7 @@ const CLINIC_HIGHLIGHTS = [
 
 function VisitAndReviews() {
   const mapQuery =
-    "Raha+New+Chariali+Assam+Gramin+Vikas+Bank+Raha+Nagaon+Assam+782103";
+    "Assam+Gramin+Vikash+Bank+Raha+Nagaon+Assam+782103";
   return (
     <section className="space-y-8">
       {/* Visit the Clinic + Google Maps Embed */}
