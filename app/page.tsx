@@ -68,128 +68,116 @@ export default function Home() {
   }, []);
 
   return (
-    <main className="max-w-4xl mx-auto px-4 sm:px-5 pb-20 sm:pb-24">
-      <svg
-        className="fixed right-3 top-1/2 -translate-y-1/2 h-24 w-8 pointer-events-none hidden sm:block"
-        viewBox="0 0 24 40"
-        fill="none"
-        stroke="#B68D40"
-        strokeWidth="1.5"
-        aria-hidden
-      >
-        <path
-          pathLength="1"
-          strokeDasharray="1"
-          strokeDashoffset={1 - pct}
-          d="M12 3c-4-2-9 0-9 6 0 6 3 8 3 14 0 6 2 14 4 14s2-7 2-9 0 9 2 9 4-8 4-14c0-6 3-8 3-14 0-6-5-8-9-6z"
-        />
-      </svg>
+    <>
+      <nav className="sticky top-0 z-30 bg-cream/90 backdrop-blur-md border-b border-line/70">
+        <div className="max-w-4xl mx-auto px-4 sm:px-5 py-3">
+          <div className="flex items-center justify-between gap-2 text-xs">
+            <span className="text-brass font-semibold tracking-wider uppercase whitespace-nowrap">
+              Khetan Dental Care
+            </span>
 
-      <nav className="pt-4 sm:pt-5">
-        <div className="flex items-center justify-between gap-2 text-xs">
-          <span className="text-brass font-semibold tracking-wider uppercase whitespace-nowrap">
-            Khetan Dental Care
-          </span>
+            {/* Desktop navigation */}
+            <div className="hidden md:flex items-center gap-4">
+              <a href="#services" className="opacity-75 hover:opacity-100 transition">
+                Services
+              </a>
+              <Link href="/teeth" className="opacity-75 hover:opacity-100 transition">
+                3D Teeth
+              </Link>
+              <Link href="/xray" className="opacity-75 hover:opacity-100 transition">
+                AI X-Ray
+              </Link>
+              <a href="#book" className="opacity-75 hover:opacity-100 transition">
+                Book
+              </a>
+              <a href="#ask" className="opacity-75 hover:opacity-100 transition">
+                Ask
+              </a>
+              <a href="#status" className="opacity-75 hover:opacity-100 transition">
+                Status
+              </a>
+              <GoogleAuthButton onUserChange={setUser} />
+              <Link
+                href="/admin"
+                className="rounded-full border border-line bg-white px-3 py-1.5 hover:border-brass hover:text-brass-dark transition"
+              >
+                Doctor Portal
+              </Link>
+            </div>
 
-          {/* Desktop navigation */}
-          <div className="hidden md:flex items-center gap-4">
-            <a href="#services" className="opacity-75 hover:opacity-100 transition">
-              Services
-            </a>
-            <Link href="/teeth" className="opacity-75 hover:opacity-100 transition">
-              3D Teeth
-            </Link>
-            <Link href="/xray" className="opacity-75 hover:opacity-100 transition">
-              AI X-Ray
-            </Link>
-            <a href="#book" className="opacity-75 hover:opacity-100 transition">
-              Book
-            </a>
-            <a href="#ask" className="opacity-75 hover:opacity-100 transition">
-              Ask
-            </a>
-            <a href="#status" className="opacity-75 hover:opacity-100 transition">
-              Status
-            </a>
-            <GoogleAuthButton onUserChange={setUser} />
-            <Link
-              href="/admin"
-              className="rounded-full border border-line bg-white px-3 py-1.5 hover:border-brass hover:text-brass-dark transition"
-            >
-              Doctor Portal
-            </Link>
+            {/* Mobile navigation controls */}
+            <div className="flex md:hidden items-center gap-2">
+              <GoogleAuthButton onUserChange={setUser} />
+              <button
+                type="button"
+                onClick={() => setMenuOpen((o) => !o)}
+                aria-expanded={menuOpen}
+                aria-label="Toggle menu"
+                className="inline-flex items-center justify-center rounded-full border border-line bg-white size-10 text-base"
+              >
+                {menuOpen ? "✕" : "☰"}
+              </button>
+            </div>
           </div>
 
-          {/* Mobile navigation controls */}
-          <div className="flex md:hidden items-center gap-2">
-            <GoogleAuthButton onUserChange={setUser} />
-            <button
-              type="button"
-              onClick={() => setMenuOpen((o) => !o)}
-              aria-expanded={menuOpen}
-              aria-label="Toggle menu"
-              className="inline-flex items-center justify-center rounded-full border border-line bg-white size-9 text-base"
-            >
-              {menuOpen ? "✕" : "☰"}
-            </button>
-          </div>
+          {/* Mobile slide-down menu */}
+          {menuOpen && (
+            <div className="md:hidden mt-3 card p-3 grid gap-1.5 text-sm shadow-lg">
+              <a
+                href="#services"
+                onClick={() => setMenuOpen(false)}
+                className="rounded-xl px-3 py-3 hover:bg-cream transition"
+              >
+                Services &amp; Treatments
+              </a>
+              <Link
+                href="/teeth"
+                onClick={() => setMenuOpen(false)}
+                className="rounded-xl px-3 py-3 hover:bg-cream transition"
+              >
+                Interactive 3D Teeth Guide
+              </Link>
+              <Link
+                href="/xray"
+                onClick={() => setMenuOpen(false)}
+                className="rounded-xl px-3 py-3 hover:bg-cream transition"
+              >
+                AI Dental X-Ray Checker
+              </Link>
+              <a
+                href="#book"
+                onClick={() => setMenuOpen(false)}
+                className="rounded-xl px-3 py-3 hover:bg-cream transition"
+              >
+                Book Appointment
+              </a>
+              <a
+                href="#ask"
+                onClick={() => setMenuOpen(false)}
+                className="rounded-xl px-3 py-3 hover:bg-cream transition"
+              >
+                Ask the Doctor
+              </a>
+              <a
+                href="#status"
+                onClick={() => setMenuOpen(false)}
+                className="rounded-xl px-3 py-3 hover:bg-cream transition"
+              >
+                My Bookings &amp; Status
+              </a>
+              <Link
+                href="/admin"
+                onClick={() => setMenuOpen(false)}
+                className="rounded-xl px-3 py-3 bg-sage/40 font-medium hover:bg-sage/60 transition"
+              >
+                Doctor Portal
+              </Link>
+            </div>
+          )}
         </div>
-
-        {/* Mobile slide-down menu */}
-        {menuOpen && (
-          <div className="md:hidden mt-3 card p-3 grid gap-1.5 text-sm">
-            <a
-              href="#services"
-              onClick={() => setMenuOpen(false)}
-              className="rounded-xl px-3 py-2.5 hover:bg-cream transition"
-            >
-              Services &amp; Treatments
-            </a>
-            <Link
-              href="/teeth"
-              onClick={() => setMenuOpen(false)}
-              className="rounded-xl px-3 py-2.5 hover:bg-cream transition"
-            >
-              Interactive 3D Teeth Guide
-            </Link>
-            <Link
-              href="/xray"
-              onClick={() => setMenuOpen(false)}
-              className="rounded-xl px-3 py-2.5 hover:bg-cream transition"
-            >
-              AI Dental X-Ray Checker
-            </Link>
-            <a
-              href="#book"
-              onClick={() => setMenuOpen(false)}
-              className="rounded-xl px-3 py-2.5 hover:bg-cream transition"
-            >
-              Book Appointment
-            </a>
-            <a
-              href="#ask"
-              onClick={() => setMenuOpen(false)}
-              className="rounded-xl px-3 py-2.5 hover:bg-cream transition"
-            >
-              Ask the Doctor
-            </a>
-            <a
-              href="#status"
-              onClick={() => setMenuOpen(false)}
-              className="rounded-xl px-3 py-2.5 hover:bg-cream transition"
-            >
-              My Bookings &amp; Status
-            </a>
-            <Link
-              href="/admin"
-              onClick={() => setMenuOpen(false)}
-              className="rounded-xl px-3 py-2.5 bg-sage/40 font-medium hover:bg-sage/60 transition"
-            >
-              Doctor Portal
-            </Link>
-          </div>
-        )}
       </nav>
+
+      <main className="max-w-4xl mx-auto px-4 sm:px-5 pb-28 md:pb-24">
 
       <header className="py-10 sm:py-14 text-center">
         <p className="text-brass tracking-widest text-xs uppercase">
@@ -363,7 +351,28 @@ export default function Home() {
           </Link>
         </p>
       </footer>
-    </main>
+      </main>
+
+      {/* Sticky Bottom Thumb Bar for Mobile */}
+      <div className="fixed bottom-0 inset-x-0 z-40 md:hidden bg-white/95 backdrop-blur-md border-t border-line px-3 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-[0_-4px_20px_rgba(31,42,36,0.06)]">
+        <div className="grid grid-cols-3 gap-2 max-w-md mx-auto">
+          <a href="#book" className="cta !min-h-[42px] !px-2 !py-2 !text-xs">
+            Book Slot
+          </a>
+          <a href="tel:+919387601866" className="pill !min-h-[42px] !px-2 !py-2 !text-xs">
+            Call
+          </a>
+          <a
+            href={`https://wa.me/${WA}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="pill !min-h-[42px] !px-2 !py-2 !text-xs"
+          >
+            WhatsApp
+          </a>
+        </div>
+      </div>
+    </>
   );
 }
 
@@ -577,14 +586,14 @@ function Booking({
           <p className="text-xs font-medium opacity-70 mb-2">
             Available time slots
           </p>
-          <div className="flex flex-wrap gap-2">
+          <div className="grid grid-cols-2 sm:flex sm:flex-wrap gap-2">
             {slotsErr && (
-              <span className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-xl px-3 py-1.5">
+              <span className="col-span-2 text-xs text-red-700 bg-red-50 border border-red-200 rounded-xl px-3 py-1.5">
                 {slotsErr}
               </span>
             )}
             {f.date && !slotsErr && !slots.length && (
-              <span className="text-sm opacity-70">
+              <span className="col-span-2 text-sm opacity-70">
                 No open slots on this date.
               </span>
             )}
@@ -592,7 +601,7 @@ function Booking({
               <button
                 type="button"
                 key={s.id}
-                className="pill"
+                className="pill w-full sm:w-auto"
                 aria-pressed={sel?.id === s.id}
                 onClick={() => {
                   setSel(s);
@@ -621,7 +630,7 @@ function Booking({
           <label className="text-sm flex gap-2 items-start cursor-pointer">
             <input
               type="checkbox"
-              className="mt-1 accent-[#B68D40]"
+              className="mt-0.5 size-5 shrink-0 accent-[#B68D40]"
               checked={f.consent}
               onChange={(e) => {
                 setF({ ...f, consent: e.target.checked });

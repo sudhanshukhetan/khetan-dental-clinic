@@ -252,11 +252,11 @@ function Dash({
         </button>
       </div>
 
-      <div className="flex gap-2 mb-5 flex-wrap">
+      <div className="flex gap-2 mb-5 overflow-x-auto sm:flex-wrap pb-1">
         {tabs.map((x) => (
           <button
             key={x}
-            className="pill"
+            className="pill whitespace-nowrap shrink-0"
             aria-pressed={t === x}
             onClick={() => setT(x)}
           >
