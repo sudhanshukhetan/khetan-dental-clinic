@@ -5,7 +5,7 @@ import XrayAnalyzer from "@/components/XrayAnalyzer";
 
 export default function XrayPage() {
   return (
-    <main className="max-w-7xl mx-auto px-5 py-7 pb-16">
+    <main className="max-w-7xl mx-auto px-4 sm:px-5 py-7 pb-16 overflow-x-hidden">
       <div className="flex items-center justify-between flex-wrap gap-3">
         <Link href="/" className="pill !py-1.5 !px-4 !text-xs">
           ← Khetan Dental Care

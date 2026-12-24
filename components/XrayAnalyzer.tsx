@@ -17,8 +17,8 @@ const URGENCY_STYLES: Record<
   XrayAnalysisResult["urgency"],
   { label: string; cls: string }
 > = {
-  routine: {
-    label: "Routine check-up",
+  review: {
+    label: "Dentist review recommended",
     cls: "bg-sage/70 text-ink border-sage",
   },
   soon: {
@@ -29,6 +29,10 @@ const URGENCY_STYLES: Record<
     label: "Prompt evaluation advised",
     cls: "bg-red-50 text-red-800 border-red-200",
   },
+  retake: {
+    label: "Clearer X-ray needed",
+    cls: "bg-amber-50 text-amber-900 border-amber-200",
+  },
 };
 
 const SEVERITY_BADGE: Record<string, string> = {
@@ -36,6 +40,12 @@ const SEVERITY_BADGE: Record<string, string> = {
   low: "bg-emerald-50 text-emerald-800 border-emerald-200",
   moderate: "bg-amber-50 text-amber-800 border-amber-200",
   high: "bg-red-50 text-red-800 border-red-200",
+};
+
+const CONFIDENCE_BADGE: Record<string, string> = {
+  low: "bg-stone-100 text-stone-700 border-stone-200",
+  medium: "bg-sky-50 text-sky-800 border-sky-200",
+  high: "bg-indigo-50 text-indigo-800 border-indigo-200",
 };
 
 /** Resize large phone photos client-side to keep upload fast & under Groq's limit. */
@@ -79,17 +89,22 @@ export default function XrayAnalyzer({
   compact?: boolean;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
+  const analysisCacheRef = useRef<Map<string, XrayAnalysisResult>>(new Map());
+
   const [imageUrl, setImageUrl] = useState<string>("");
   const [fileName, setFileName] = useState<string>("");
   const [xrayType, setXrayType] = useState<string>("Unsure");
+  const [patientAge, setPatientAge] = useState<string>("");
   const [notes, setNotes] = useState<string>("");
   const [followUp, setFollowUp] = useState<string>("");
   const [view, setView] = useState<ViewMode>(defaultView);
 
-  // Radiograph viewing adjustments
+  // Radiograph viewing adjustments & finding markers
   const [brightness, setBrightness] = useState(100);
   const [contrast, setContrast] = useState(110);
   const [invert, setInvert] = useState(false);
+  const [showMarkers, setShowMarkers] = useState(true);
+  const [selectedIdx, setSelectedIdx] = useState<number | null>(null);
 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -101,6 +116,7 @@ export default function XrayAnalyzer({
     if (!file) return;
     setError("");
     setResult(null);
+    setSelectedIdx(null);
     if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
       setError("Please upload a JPEG, PNG, or WebP photo of the X-ray.");
       return;
@@ -120,6 +136,17 @@ export default function XrayAnalyzer({
       return;
     }
     setError("");
+    setSelectedIdx(null);
+
+    const q = (customFollowUp ?? "").trim();
+    const cacheKey = `${imageUrl.slice(0, 120)}:${imageUrl.length}:${xrayType}:${patientAge.trim()}:${notes.trim()}:${q}`;
+    const cached = analysisCacheRef.current.get(cacheKey);
+    if (cached) {
+      setResult(cached);
+      if (q) setFollowUp("");
+      return;
+    }
+
     setBusy(true);
     try {
       const res = await fetch("/api/analyze-xray", {
@@ -128,16 +155,19 @@ export default function XrayAnalyzer({
         body: JSON.stringify({
           imageDataUrl: imageUrl,
           xrayType,
+          patientAge: patientAge.trim(),
           notes,
-          followUpQuestion: customFollowUp ?? "",
+          followUpQuestion: q,
         }),
       });
       const data = await res.json();
       if (!res.ok) {
         throw new Error(data?.error || "Analysis failed.");
       }
-      setResult(data as XrayAnalysisResult);
-      if (customFollowUp) setFollowUp("");
+      const typed = data as XrayAnalysisResult;
+      analysisCacheRef.current.set(cacheKey, typed);
+      setResult(typed);
+      if (q) setFollowUp("");
     } catch (e: any) {
       setError(e?.message || "Could not analyze the X-ray. Please try again.");
     } finally {
@@ -151,7 +181,9 @@ export default function XrayAnalyzer({
     setResult(null);
     setError("");
     setNotes("");
+    setPatientAge("");
     setFollowUp("");
+    setSelectedIdx(null);
     setBrightness(100);
     setContrast(110);
     setInvert(false);
@@ -162,21 +194,28 @@ export default function XrayAnalyzer({
     if (!result) return;
     const lines = [
       `Khetan Dental Care — AI Radiograph Screening (${result.mode === "groq" ? "Groq AI" : "Demo"})`,
-      `Type: ${xrayType} | Image Quality: ${result.imageQuality} | Urgency: ${result.urgency}`,
+      `DISCLAIMER: ${result.disclaimer}`,
+      `Type: ${xrayType} | Age: ${patientAge || "Not provided"} | Image Quality: ${result.imageQuality} | Status: ${URGENCY_STYLES[result.urgency].label}`,
       `Summary: ${result.summary}`,
       ``,
       `Clinical Notes: ${result.doctorNotes}`,
       ...(result.findings.length
         ? [
             ``,
-            `Findings:`,
+            `Numbered Findings:`,
             ...result.findings.map(
-              (f) => `- [${f.severity.toUpperCase()}] ${f.area}: ${f.clinicalNote || f.observation}`
+              (f, i) =>
+                `#${i + 1} [${f.severity.toUpperCase()} | Confidence: ${f.confidence.toUpperCase()}] ${f.area}${
+                  f.region ? ` (Image pos ~${f.region.xPct}%, ${f.region.yPct}%)` : ""
+                }: ${f.clinicalNote || f.observation}`
             ),
           ]
         : []),
+      ...(result.doctorNextSteps.length
+        ? [``, `Clinical Next Steps:`, ...result.doctorNextSteps.map((s) => `- ${s}`)]
+        : []),
       ``,
-      `Disclaimer: ${result.disclaimer}`,
+      `DISCLAIMER: ${result.disclaimer}`,
     ];
     try {
       await navigator.clipboard.writeText(lines.join("\n"));
@@ -188,17 +227,22 @@ export default function XrayAnalyzer({
   }
 
   const filterStyle = `brightness(${brightness}%) contrast(${contrast}%) invert(${invert ? 1 : 0})`;
+  const hasMarkers = Boolean(result?.findings.some((f) => f.region));
 
   return (
-    <div className="space-y-4">
-      {/* Safety notice */}
+    <div className="space-y-4 w-full min-w-0">
+      {/* Top Safety Notice */}
       <div className="rounded-2xl border border-amber-300/60 bg-amber-50/90 px-4 py-3 text-xs text-amber-950 leading-relaxed">
-        <b>Educational screening aid only — not a diagnosis.</b> Uploaded X-rays are analyzed on-demand and are <b>not</b> permanently stored by this website. Always confirm findings in person with Dr. Prachi Khetan or your dentist.
+        <b>Educational screening aid only — not a diagnosis.</b> Uploaded images are analyzed on-demand and are <b>not</b> permanently stored. This tool only describes what appears visible and cannot rule out dental problems — always confirm findings in person with Dr. Prachi Khetan.
       </div>
 
-      <div className={`grid ${compact ? "lg:grid-cols-2" : "lg:grid-cols-[1.05fr_1.15fr]"} gap-5 items-start`}>
-        {/* Left: Upload + Radiograph Viewer */}
-        <div className="card p-4 sm:p-5 space-y-4">
+      <div
+        className={`grid grid-cols-1 ${
+          compact ? "lg:grid-cols-2" : "lg:grid-cols-[1.05fr_1.15fr]"
+        } gap-5 items-start`}
+      >
+        {/* Left: Upload + Radiograph Viewer with Numbered Region Markers */}
+        <div className="card p-4 sm:p-5 space-y-4 min-w-0 w-full">
           <div className="flex items-center justify-between gap-2">
             <h2 className="font-display text-2xl font-semibold">Upload X-Ray</h2>
             {imageUrl && (
@@ -247,7 +291,7 @@ export default function XrayAnalyzer({
                 Tap to upload or drag &amp; drop a dental X-ray photo
               </p>
               <p className="text-xs opacity-65 mt-1">
-                JPEG, PNG, or WebP · OPG, IOPA, or Bitewing (phone photo works too)
+                JPEG, PNG, or WebP · OPG, IOPA, or Bitewing (non-X-ray photos are refused)
               </p>
               <span className="mt-4 inline-block pill !py-1.5 !px-4 !text-xs">
                 Choose X-Ray Image
@@ -255,15 +299,40 @@ export default function XrayAnalyzer({
             </button>
           ) : (
             <div className="space-y-3">
-              <div className="relative rounded-xl overflow-hidden bg-zinc-950 border border-line grid place-items-center min-h-[260px] max-h-[420px]">
-                <img
-                  src={imageUrl}
-                  alt="Uploaded dental X-ray preview"
-                  className="max-h-[420px] w-full object-contain transition"
-                  style={{ filter: filterStyle }}
-                />
+              <div className="relative rounded-xl overflow-hidden bg-zinc-950 border border-line grid place-items-center min-h-[240px] max-h-[420px]">
+                <div className="relative inline-block max-w-full">
+                  <img
+                    src={imageUrl}
+                    alt="Uploaded dental X-ray preview"
+                    className="max-h-[420px] w-auto max-w-full object-contain block transition"
+                    style={{ filter: filterStyle }}
+                  />
+                  {/* Numbered Finding Markers overlaid on the X-ray */}
+                  {showMarkers &&
+                    result?.findings.map((f, idx) =>
+                      f.region ? (
+                        <button
+                          key={idx}
+                          type="button"
+                          onClick={() => setSelectedIdx(selectedIdx === idx ? null : idx)}
+                          title={`#${idx + 1}: ${f.area}`}
+                          style={{
+                            left: `${f.region.xPct}%`,
+                            top: `${f.region.yPct}%`,
+                          }}
+                          className={`absolute -translate-x-1/2 -translate-y-1/2 size-6 rounded-full text-[11px] font-bold shadow-md border-2 transition cursor-pointer ${
+                            selectedIdx === idx
+                              ? "bg-brass text-white border-white scale-125 z-20"
+                              : "bg-amber-400/95 text-zinc-950 border-white/90 hover:scale-110 z-10"
+                          }`}
+                        >
+                          {idx + 1}
+                        </button>
+                      ) : null
+                    )}
+                </div>
                 {fileName && (
-                  <span className="absolute bottom-2 left-2 rounded-full bg-black/65 px-2.5 py-0.5 text-[10px] text-white/90">
+                  <span className="absolute bottom-2 left-2 max-w-[85%] truncate rounded-full bg-black/65 px-2.5 py-0.5 text-[10px] text-white/90">
                     {fileName}
                   </span>
                 )}
@@ -273,7 +342,20 @@ export default function XrayAnalyzer({
               <div className="rounded-xl bg-cream/80 border border-line p-3 space-y-2 text-xs">
                 <div className="flex items-center justify-between gap-2 flex-wrap">
                   <span className="font-medium opacity-75">Viewer adjustments</span>
-                  <div className="flex gap-2">
+                  <div className="flex gap-1.5 flex-wrap">
+                    {hasMarkers && (
+                      <button
+                        type="button"
+                        className={`rounded-full border px-2.5 py-0.5 text-[11px] transition ${
+                          showMarkers
+                            ? "border-brass bg-brass text-white"
+                            : "border-line bg-white hover:border-brass"
+                        }`}
+                        onClick={() => setShowMarkers((m) => !m)}
+                      >
+                        {showMarkers ? "Hide markers" : "Show markers"}
+                      </button>
+                    )}
                     <button
                       type="button"
                       className={`rounded-full border px-2.5 py-0.5 text-[11px] transition ${
@@ -326,8 +408,8 @@ export default function XrayAnalyzer({
             </div>
           )}
 
-          {/* Type + Optional Symptoms */}
-          <div className="grid sm:grid-cols-2 gap-3">
+          {/* Type + Optional Age + Replace Button */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <label className="block text-xs">
               <span className="font-medium opacity-75 block mb-1">X-ray type</span>
               <select
@@ -340,13 +422,28 @@ export default function XrayAnalyzer({
                 ))}
               </select>
             </label>
+            <label className="block text-xs">
+              <span className="font-medium opacity-75 block mb-1">
+                Patient age (optional)
+              </span>
+              <input
+                type="number"
+                min={1}
+                max={120}
+                inputMode="numeric"
+                className="inp"
+                placeholder="e.g. 32"
+                value={patientAge}
+                onChange={(e) => setPatientAge(e.target.value)}
+              />
+            </label>
             <div className="flex items-end">
               <button
                 type="button"
                 className="pill w-full !py-2.5 !text-xs"
                 onClick={() => inputRef.current?.click()}
               >
-                {imageUrl ? "Replace X-ray photo" : "Select photo"}
+                {imageUrl ? "Replace photo" : "Select photo"}
               </button>
             </div>
           </div>
@@ -359,14 +456,14 @@ export default function XrayAnalyzer({
               className="inp"
               rows={2}
               maxLength={600}
-              placeholder="e.g., pain on lower right molar when chewing, swelling near wisdom tooth, or asking about root canal status…"
+              placeholder="e.g., pain on lower right molar when chewing, swelling near wisdom tooth…"
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
             />
           </label>
 
           {error && (
-            <p role="alert" className="text-xs rounded-xl bg-red-50 border border-red-200 px-3 py-2 text-red-700">
+            <p role="alert" className="text-xs rounded-xl bg-red-50 border border-red-200 px-3 py-2 text-red-700 break-words">
               {error}
             </p>
           )}
@@ -382,9 +479,9 @@ export default function XrayAnalyzer({
         </div>
 
         {/* Right: Dual Patient & Doctor AI Results */}
-        <div className="space-y-4">
+        <div className="space-y-4 min-w-0 w-full">
           {!result ? (
-            <div className="card p-7 text-center space-y-2">
+            <div className="card p-6 sm:p-7 text-center space-y-2">
               <p className="text-brass uppercase tracking-widest text-[11px] font-medium">
                 Powered by Groq Vision AI
               </p>
@@ -392,29 +489,33 @@ export default function XrayAnalyzer({
                 AI insights for patients &amp; doctors
               </h2>
               <p className="text-sm opacity-75 max-w-md mx-auto leading-relaxed">
-                Upload any clear dental X-ray photo on the left. The AI generates two tailored explanations side-by-side: a calm, simple breakdown for the <b>patient</b> and structured radiographic notes for the <b>doctor</b>.
+                Upload a clear dental X-ray photo on the left. The AI marks numbered regions on the image, shows confidence per finding, and separates next steps for <b>patients</b> and <b>doctors</b>.
               </p>
-              <div className="pt-3 flex flex-wrap justify-center gap-2 text-[11px] opacity-75">
-                <span className="rounded-full bg-cream border border-line px-3 py-1">
-                  Cavities &amp; deep fillings
-                </span>
-                <span className="rounded-full bg-cream border border-line px-3 py-1">
-                  Root-tip shadows
-                </span>
-                <span className="rounded-full bg-cream border border-line px-3 py-1">
-                  Impacted wisdom teeth
-                </span>
-                <span className="rounded-full bg-cream border border-line px-3 py-1">
-                  Bone level overview
-                </span>
-              </div>
             </div>
           ) : (
             <>
+              {/* Refusal / Retake Alert if non-X-ray or unclear */}
+              {(!result.isDentalXray || result.imageQuality === "unclear") && (
+                <div
+                  role="alert"
+                  className="card p-4 border-red-300 bg-red-50 text-red-900 space-y-1.5"
+                >
+                  <p className="font-semibold text-sm">
+                    {!result.isDentalXray
+                      ? "Not a Dental X-Ray — Analysis Refused"
+                      : "Image Unclear — Clearer X-Ray Needed"}
+                  </p>
+                  <p className="text-xs leading-relaxed">
+                    {result.imageQualityNote ||
+                      "Please upload a sharp, uncropped photo of an actual dental radiograph (OPG, IOPA, or bitewing) taken in even light without glare."}
+                  </p>
+                </div>
+              )}
+
               {/* Header & View Switcher */}
-              <div className="card p-4 space-y-3">
+              <div className="card p-4 space-y-3 min-w-0">
                 <div className="flex items-center justify-between gap-2 flex-wrap">
-                  <div className="flex items-center gap-2 flex-wrap">
+                  <div className="flex items-center gap-1.5 flex-wrap">
                     <span
                       className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium border ${
                         result.mode === "groq"
@@ -436,21 +537,23 @@ export default function XrayAnalyzer({
                   </div>
                   <button
                     type="button"
-                    className="pill !py-1 !px-3 !text-xs"
+                    className="pill !py-1 !px-3 !text-xs !min-h-[34px]"
                     onClick={copyClinicalNotes}
                   >
                     {copied ? "✓ Copied notes" : "Copy clinical notes"}
                   </button>
                 </div>
 
-                <p className="text-sm font-medium leading-snug">{result.summary}</p>
+                <p className="text-sm font-medium leading-snug break-words">
+                  {result.summary}
+                </p>
                 {result.imageQualityNote && (
-                  <p className="text-xs opacity-70">
+                  <p className="text-xs opacity-75 break-words">
                     <b>Image quality ({result.imageQuality}):</b> {result.imageQualityNote}
                   </p>
                 )}
 
-                <div className="inline-flex rounded-full border border-line bg-cream p-1">
+                <div className="inline-flex flex-wrap rounded-full border border-line bg-cream p-1 max-w-full">
                   {(
                     [
                       ["both", "Both views"],
@@ -461,7 +564,7 @@ export default function XrayAnalyzer({
                     <button
                       key={k}
                       type="button"
-                      className={`rounded-full px-3.5 py-1 text-xs font-medium transition ${
+                      className={`rounded-full px-3 py-1 text-xs font-medium transition ${
                         view === k ? "bg-brass text-white shadow-sm" : "opacity-75 hover:opacity-100"
                       }`}
                       onClick={() => setView(k)}
@@ -472,81 +575,132 @@ export default function XrayAnalyzer({
                 </div>
               </div>
 
-              {/* Follow-up Answer (if asked) */}
+              {/* Follow-up Answer */}
               {result.followUpAnswer && (
-                <div className="card p-4 border-brass/40 bg-cream/60">
+                <div className="card p-4 border-brass/40 bg-cream/60 min-w-0">
                   <p className="text-[11px] uppercase tracking-wider text-brass font-medium mb-1">
                     AI Answer to Your Question
                   </p>
-                  <p className="text-sm leading-relaxed">{result.followUpAnswer}</p>
+                  <p className="text-sm leading-relaxed break-words">{result.followUpAnswer}</p>
                 </div>
               )}
 
               {/* Patient Explanation Card */}
               {(view === "both" || view === "patient") && (
-                <div className="card p-4 bg-sage/20 border-sage space-y-1.5">
+                <div className="card p-4 bg-sage/20 border-sage space-y-1.5 min-w-0">
                   <p className="text-[11px] uppercase tracking-wider text-ink/70 font-medium">
                     For the Patient (Plain Language)
                   </p>
-                  <p className="text-sm leading-relaxed">{result.patientExplanation}</p>
+                  <p className="text-sm leading-relaxed break-words">{result.patientExplanation}</p>
                 </div>
               )}
 
               {/* Doctor Clinical Summary Card */}
               {(view === "both" || view === "doctor") && (
-                <div className="card p-4 border-brass/35 space-y-1.5">
+                <div className="card p-4 border-brass/35 space-y-1.5 min-w-0">
                   <p className="text-[11px] uppercase tracking-wider text-brass font-medium">
                     For the Doctor (Clinical Observations)
                   </p>
-                  <p className="text-sm leading-relaxed">{result.doctorNotes}</p>
+                  <p className="text-sm leading-relaxed break-words">{result.doctorNotes}</p>
                 </div>
               )}
 
-              {/* Individual Findings */}
+              {/* Numbered Observations with Confidence */}
               {result.findings.length > 0 && (
-                <div className="card p-4 space-y-2.5">
-                  <h3 className="font-display text-xl font-semibold">Key Observations</h3>
+                <div className="card p-4 space-y-2.5 min-w-0">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <h3 className="font-display text-xl font-semibold">
+                      Marked Observations
+                    </h3>
+                    {hasMarkers && (
+                      <span className="text-[11px] opacity-65">
+                        Tap a numbered pin on the X-ray or below
+                      </span>
+                    )}
+                  </div>
                   <div className="space-y-2.5">
-                    {result.findings.map((f, idx) => (
-                      <div
-                        key={idx}
-                        className="rounded-xl border border-line bg-cream/40 p-3 space-y-1"
-                      >
-                        <div className="flex items-center justify-between gap-2 flex-wrap">
-                          <b className="text-sm">{f.area}</b>
-                          <span
-                            className={`rounded-full px-2 py-0.5 text-[10px] font-medium uppercase border ${
-                              SEVERITY_BADGE[f.severity] ?? SEVERITY_BADGE.info
-                            }`}
-                          >
-                            {f.severity}
-                          </span>
+                    {result.findings.map((f, idx) => {
+                      const isSel = selectedIdx === idx;
+                      return (
+                        <div
+                          key={idx}
+                          onClick={() => setSelectedIdx(isSel ? null : idx)}
+                          className={`rounded-xl border p-3 space-y-1.5 cursor-pointer transition ${
+                            isSel
+                              ? "border-brass bg-brass/5 shadow-sm"
+                              : "border-line bg-cream/40 hover:border-brass/60"
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2 flex-wrap">
+                            <span className="inline-flex items-center gap-1.5 text-sm font-semibold break-words">
+                              <span className="inline-grid size-5 place-items-center rounded-full bg-brass text-white text-[11px] shrink-0">
+                                {idx + 1}
+                              </span>
+                              {f.area}
+                            </span>
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span
+                                className={`rounded-full px-2 py-0.5 text-[10px] font-medium uppercase border ${
+                                  CONFIDENCE_BADGE[f.confidence] ?? CONFIDENCE_BADGE.medium
+                                }`}
+                              >
+                                {f.confidence} confidence
+                              </span>
+                              <span
+                                className={`rounded-full px-2 py-0.5 text-[10px] font-medium uppercase border ${
+                                  SEVERITY_BADGE[f.severity] ?? SEVERITY_BADGE.info
+                                }`}
+                              >
+                                {f.severity}
+                              </span>
+                            </div>
+                          </div>
+                          <p className="text-xs opacity-80 break-words">{f.observation}</p>
+                          {(view === "both" || view === "patient") && f.patientNote && (
+                            <p className="text-xs text-ink/90 pt-1 break-words">
+                              <b>Patient:</b> {f.patientNote}
+                            </p>
+                          )}
+                          {(view === "both" || view === "doctor") && f.clinicalNote && (
+                            <p className="text-xs text-ink/90 pt-0.5 break-words">
+                              <b>Doctor:</b> {f.clinicalNote}
+                            </p>
+                          )}
                         </div>
-                        <p className="text-xs opacity-80">{f.observation}</p>
-                        {(view === "both" || view === "patient") && f.patientNote && (
-                          <p className="text-xs text-ink/90 pt-1">
-                            <b>Patient:</b> {f.patientNote}
-                          </p>
-                        )}
-                        {(view === "both" || view === "doctor") && f.clinicalNote && (
-                          <p className="text-xs text-ink/90 pt-0.5">
-                            <b>Doctor:</b> {f.clinicalNote}
-                          </p>
-                        )}
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 </div>
               )}
 
-              {/* Recommended Next Steps */}
-              <div className="card p-4 space-y-2.5">
-                <h3 className="font-display text-xl font-semibold">Recommended Next Steps</h3>
-                <ul className="list-disc ml-5 text-sm space-y-1">
-                  {result.nextSteps.map((s, i) => (
-                    <li key={i}>{s}</li>
-                  ))}
-                </ul>
+              {/* Split Next Steps by View */}
+              <div className="card p-4 space-y-3 min-w-0">
+                {(view === "both" || view === "patient") && result.patientNextSteps.length > 0 && (
+                  <div>
+                    <h3 className="font-display text-lg font-semibold mb-1">
+                      Next Steps for Patient
+                    </h3>
+                    <ul className="list-disc ml-5 text-sm space-y-1">
+                      {result.patientNextSteps.map((s, i) => (
+                        <li key={i} className="break-words">{s}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
+                {(view === "both" || view === "doctor") && result.doctorNextSteps.length > 0 && (
+                  <div className={view === "both" ? "pt-2 border-t border-line/70" : ""}>
+                    <h3 className="font-display text-lg font-semibold mb-1 text-brass-dark">
+                      Clinical Verification (Doctor)
+                    </h3>
+                    <ul className="list-disc ml-5 text-sm space-y-1">
+                      {result.doctorNextSteps.map((s, i) => (
+                        <li key={i} className="break-words">{s}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
                 <div className="pt-2 flex flex-wrap gap-2">
                   <Link href="/#book" className="cta !py-2 !px-4 !text-xs">
                     Book an appointment
@@ -563,7 +717,7 @@ export default function XrayAnalyzer({
                   e.preventDefault();
                   if (followUp.trim()) runAnalysis(followUp.trim());
                 }}
-                className="card p-4 space-y-2"
+                className="card p-4 space-y-2 min-w-0"
               >
                 <label className="text-xs font-medium opacity-75 block">
                   Ask a follow-up question about this X-ray
@@ -571,7 +725,7 @@ export default function XrayAnalyzer({
                 <div className="flex flex-col sm:flex-row gap-2">
                   <input
                     className="inp"
-                    placeholder="e.g., Does this look like it may need a root canal?"
+                    placeholder="e.g., What is shown near region 1?"
                     maxLength={400}
                     value={followUp}
                     onChange={(e) => setFollowUp(e.target.value)}
@@ -586,7 +740,10 @@ export default function XrayAnalyzer({
                 </div>
               </form>
 
-              <p className="text-[11px] opacity-60 leading-relaxed">{result.disclaimer}</p>
+              {/* Repeated Disclaimer Below Results */}
+              <div className="rounded-xl border border-amber-300/60 bg-amber-50/75 px-3.5 py-2.5 text-xs text-amber-950 leading-relaxed break-words">
+                <b>Important Disclaimer:</b> {result.disclaimer}
+              </div>
             </>
           )}
         </div>

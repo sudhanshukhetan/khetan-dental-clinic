@@ -5,14 +5,17 @@ export const dynamic = "force-dynamic";
 
 const GROQ_ENDPOINT = "https://api.groq.com/openai/v1/chat/completions";
 const DEFAULT_MODEL = "qwen/qwen3.8-27b";
-const MAX_DATA_URL_CHARS = 6_000_000; // ~4.5 MB raw image after base64 encoding
+const MAX_DATA_URL_CHARS = 6_000_000;
 
 type Severity = "info" | "low" | "moderate" | "high";
+type Confidence = "low" | "medium" | "high";
 
 export type XrayFinding = {
   area: string;
   observation: string;
   severity: Severity;
+  confidence: Confidence;
+  region: { xPct: number; yPct: number } | null;
   patientNote: string;
   clinicalNote: string;
 };
@@ -20,14 +23,16 @@ export type XrayFinding = {
 export type XrayAnalysisResult = {
   mode: "groq" | "demo";
   model: string;
+  isDentalXray: boolean;
   imageQuality: "good" | "limited" | "unclear";
   imageQualityNote: string;
-  urgency: "routine" | "soon" | "urgent";
+  urgency: "review" | "soon" | "urgent" | "retake";
   summary: string;
   patientExplanation: string;
   doctorNotes: string;
   findings: XrayFinding[];
-  nextSteps: string[];
+  patientNextSteps: string[];
+  doctorNextSteps: string[];
   followUpAnswer?: string;
   disclaimer: string;
 };
@@ -39,65 +44,72 @@ function sanitize(v: unknown, max: number): string {
     .slice(0, max);
 }
 
+function clampPct(n: unknown): number | null {
+  const v = Number(n);
+  if (!Number.isFinite(v)) return null;
+  return Math.max(5, Math.min(95, Math.round(v)));
+}
+
 function buildDemoResult(
   xrayType: string,
   notes: string,
+  patientAge: string,
   followUpQuestion: string
 ): XrayAnalysisResult {
+  const ageText = patientAge ? ` (Patient age provided: ${patientAge} yrs)` : "";
   const qNote = followUpQuestion
-    ? `Sample answer to "${followUpQuestion}": Live image-specific answers will appear here automatically once GROQ_API_KEY is added to .env.local and the dev server is restarted.`
+    ? `Sample answer to "${followUpQuestion}": Live image-specific answers appear automatically when GROQ_API_KEY is configured.`
     : undefined;
 
   return {
     mode: "demo",
     model: "demo-preview (set GROQ_API_KEY for live Groq Vision AI)",
+    isDentalXray: true,
     imageQuality: "good",
     imageQualityNote:
-      "Preview mode active — your uploaded image was NOT sent externally. Add GROQ_API_KEY to .env.local to analyze the actual X-ray with Groq Vision AI.",
-    urgency: "soon",
-    summary: `Sample ${xrayType} screening preview demonstrating how results appear for both patients and doctors.`,
+      "Preview mode active — your uploaded image was NOT sent externally. Add GROQ_API_KEY to .env.local to analyze the actual X-ray.",
+    urgency: "review",
+    summary: `Sample ${xrayType} screening preview showing dual Patient and Doctor outputs.${ageText}`,
     patientExplanation:
-      "This is a sample preview showing the format of an AI dental X-ray explanation. Once Groq AI is connected, the AI will examine your uploaded X-ray photo and explain possible issues—such as cavities, deep fillings, gum/bone changes, root tip shadows, or wisdom tooth position—in simple, calm language. Always have Dr. Prachi confirm any finding in person." +
-      (notes ? ` (Your notes received: "${notes}")` : ""),
+      "This is a sample preview showing how an AI dental X-ray summary is presented. With live Groq AI connected, the tool describes only what appears visible on your X-ray photo and recommends an in-person dental check-up to confirm everything." +
+      (notes ? ` (Your notes: "${notes}")` : ""),
     doctorNotes:
-      "DEMO OUTPUT ONLY — No radiograph pixel analysis performed. When GROQ_API_KEY is configured, this panel outputs concise radiographic impressions: image orientation/diagnostic quality, crown/interproximal radiolucencies, pulpal proximity, periapical lamina dura/PDL widening, crestal alveolar bone contour, third-molar Winter/Pell-Gregory cues (if OPG), and differential considerations requiring clinical correlation.",
+      "DEMO OUTPUT ONLY — No radiograph pixel analysis performed. Live mode reports visible radiographic observations, numbered ROI markers, per-finding confidence, and clinical verification steps.",
     findings: [
       {
-        area: "Sample Finding — Posterior Crown (Demo)",
-        observation: "Example placeholder illustrating a possible radiolucency check.",
+        area: "Sample Region 1 — Posterior Crown",
+        observation: "Example placeholder illustrating a marked region on the X-ray.",
         severity: "moderate",
+        confidence: "medium",
+        region: { xPct: 38, yPct: 45 },
         patientNote:
-          "The AI will highlight spots that look like possible tooth decay or worn fillings in plain English.",
+          "Marked as Region 1 on the image so Dr. Prachi can inspect that crown area in person.",
         clinicalNote:
-          "Check interproximal/occlusal enamel-dentin junction for carious radiolucency; correlate with bitewing/clinical probing.",
+          "Inspect Region 1 for possible coronal/interproximal radiolucency; correlate clinically.",
       },
       {
-        area: "Sample Finding — Root Tip / Periapical Region (Demo)",
-        observation: "Example placeholder showing how deep root checks appear.",
+        area: "Sample Region 2 — Periapical Area",
+        observation: "Example placeholder illustrating a root-tip region marker.",
         severity: "info",
+        confidence: "low",
+        region: { xPct: 62, yPct: 65 },
         patientNote:
-          "The AI explains whether the bone around the tooth root looks healthy or needs a closer dentist check.",
+          "Marked as Region 2 on the image for clinical verification during your visit.",
         clinicalNote:
-          "Evaluate lamina dura continuity, PDL space width, and presence of well- or ill-defined periapical radiolucency.",
-      },
-      {
-        area: "Sample Finding — Wisdom Tooth / Bone Support (Demo)",
-        observation: "Example placeholder for impaction and gum-bone level review.",
-        severity: "low",
-        patientNote:
-          "If a wisdom tooth is tilted or crowded, the AI will note it clearly along with whether a visit is recommended.",
-        clinicalNote:
-          "Assess eruption angulation, proximity to second molar distal surface and mandibular canal (on OPG), and horizontal/vertical bone loss.",
+          "Verify lamina dura continuity and PDL space around Region 2.",
       },
     ],
-    nextSteps: [
-      "Add your free Groq API key (GROQ_API_KEY) to .env.local and restart the dev server for real AI analysis of this X-ray.",
-      "Keep the original clear radiograph ready for Dr. Prachi Khetan to inspect during your clinic visit.",
-      "If you have severe throbbing pain, swelling, or fever, contact the clinic promptly rather than waiting.",
+    patientNextSteps: [
+      "Book an in-person dental check-up so Dr. Prachi can examine your teeth and confirm this X-ray.",
+      "Bring the original X-ray film or digital file to your appointment.",
+    ],
+    doctorNextSteps: [
+      "Perform clinical examination, percussion/vitality testing, and periodontal probing as indicated.",
+      "Obtain targeted IOPA or bitewing radiographs if higher resolution is needed.",
     ],
     followUpAnswer: qNote,
     disclaimer:
-      "AI screening aid for patient education and preliminary review only — NOT a medical or dental diagnosis. Always confirm findings with a qualified dentist and clinical examination.",
+      "AI screening aid for education and preliminary review only — NOT a medical or dental diagnosis. Never rely on this output to rule out a dental problem; always confirm with an in-person examination.",
   };
 }
 
@@ -134,6 +146,10 @@ export async function POST(req: NextRequest) {
     const imageDataUrl = typeof body.imageDataUrl === "string" ? body.imageDataUrl.trim() : "";
     const xrayType = sanitize(body.xrayType || "Unsure", 60);
     const notes = sanitize(body.notes || "", 600);
+    const patientAgeRaw = sanitize(body.patientAge || "", 10);
+    const patientAge = /^\d{1,3}$/.test(patientAgeRaw) && +patientAgeRaw >= 1 && +patientAgeRaw <= 120
+      ? patientAgeRaw
+      : "";
     const followUpQuestion = sanitize(body.followUpQuestion || "", 400);
 
     if (!imageDataUrl || !/^data:image\/(jpeg|jpg|png|webp);base64,/i.test(imageDataUrl)) {
@@ -152,51 +168,65 @@ export async function POST(req: NextRequest) {
 
     const apiKey = process.env.GROQ_API_KEY?.trim();
     if (!apiKey) {
-      return NextResponse.json(buildDemoResult(xrayType, notes, followUpQuestion));
+      return NextResponse.json(buildDemoResult(xrayType, notes, patientAge, followUpQuestion));
     }
 
     const model = process.env.GROQ_VISION_MODEL?.trim() || DEFAULT_MODEL;
 
-    const systemPrompt = `You are a careful, helpful dental radiograph educational assistant for Khetan Dental Care (led by Dr. Prachi Khetan, BDS).
-Your job is to inspect an uploaded dental X-ray image and provide TWO clear outputs:
-1. A calm, jargon-free explanation for the PATIENT.
-2. A concise, structured clinical observation summary for the DOCTOR (using dental terminology, differential considerations, and verification checks).
+    const systemPrompt = `You are a careful dental radiograph educational assistant for Khetan Dental Care (led by Dr. Prachi Khetan, BDS).
+Inspect the uploaded image and return TWO tailored outputs:
+1. Plain-language observations for the PATIENT.
+2. Concise clinical observations for the DOCTOR.
 
-Strict safety rules:
-- You are a preliminary screening/educational aid, NOT a diagnostic tool. Use careful phrasing ("may suggest", "appears consistent with", "consider evaluating clinically").
-- Do NOT prescribe medications or exact dosages.
-- If the image is NOT a dental X-ray, is blurry/glared/cropped, or cannot be reliably read, say so honestly in imageQuality/imageQualityNote and avoid fabricating findings.
-- Always recommend in-person clinical examination and confirmatory radiographs as needed.
+STRICT CLINICAL & SAFETY RULES:
+1. NON-X-RAY REFUSAL: First check whether the image is actually a dental radiograph (OPG, IOPA, bitewing, or CBCT slice). If it is NOT a dental X-ray (e.g. selfie, tooth photo, skin, document, landscape, blank/solid image), set "isDentalXray": false, "imageQuality": "unclear", "urgency": "retake", "findings": [], and clearly state in summary/patientExplanation/doctorNotes that only dental X-ray images can be analyzed and refuse analysis.
+2. BLURRY / GLARE / CROPPED X-RAY: If it IS a dental X-ray but is too blurry, overexposed, glared, or cropped to read reliably, set "isDentalXray": true, "imageQuality": "unclear", "urgency": "retake", "findings": [], and ask for a clearer photo without guessing findings.
+3. NEVER OVER-REASSURE OR RULE OUT DISEASE: Only describe what you visibly notice. NEVER say "no signs of infection", "no decay", "healthy", "normal", "generally stable", or "nothing to worry about", and NEVER tell a patient they can skip or delay a check-up. Always recommend an in-person dental examination.
+4. NEVER ASSUME AGE: ${
+      patientAge
+        ? `The patient's age is ${patientAge} years.`
+        : `No patient age was provided. NEVER mention, guess, or compare against age (do not say "younger person", "older adult", "for your age", etc.).`
+    }
+5. MARK REGIONS: For each finding, provide approximate image coordinates "region": { "xPct": 0-100, "yPct": 0-100 } (percentage from top-left of the image) so the doctor can locate and verify it on the X-ray, plus "confidence": "low" | "medium" | "high".
+6. SPLIT NEXT STEPS BY AUDIENCE:
+   - "patientNextSteps": simple patient actions ONLY (never put clinical procedures like "perform periodontal probing" in patientNextSteps).
+   - "doctorNextSteps": clinical verification actions for the dentist ONLY.
+7. Never prescribe medications or dosages.
 
 Respond ONLY with valid JSON matching this exact schema (no markdown fences, no extra text):
 {
+  "isDentalXray": true | false,
   "imageQuality": "good" | "limited" | "unclear",
-  "imageQualityNote": "short note on clarity, framing, or whether it looks like a dental X-ray",
-  "urgency": "routine" | "soon" | "urgent",
-  "summary": "1-2 sentence overall takeaway",
-  "patientExplanation": "plain-English paragraph explaining what is visible and what it might mean",
-  "doctorNotes": "concise clinical paragraph covering visible radiographic landmarks, possible radiolucencies/radiopacities, bone levels, restorations, impaction angulation, and recommended clinical tests",
+  "imageQualityNote": "short note on clarity, framing, or why the image was refused/needs retake",
+  "urgency": "review" | "soon" | "urgent" | "retake",
+  "summary": "1-2 sentence objective takeaway",
+  "patientExplanation": "calm plain-English explanation of visible areas of interest (never ruling out disease)",
+  "doctorNotes": "concise clinical paragraph using dental terminology for visible findings & differential considerations",
   "findings": [
     {
-      "area": "region or tooth type (avoid guessing exact FDI unless very clear)",
-      "observation": "short visible observation",
+      "area": "region or tooth area",
+      "observation": "short visible radiographic observation",
       "severity": "info" | "low" | "moderate" | "high",
-      "patientNote": "simple explanation for patient",
-      "clinicalNote": "concise clinical note for doctor"
+      "confidence": "low" | "medium" | "high",
+      "region": { "xPct": 50, "yPct": 50 },
+      "patientNote": "plain-English note for patient",
+      "clinicalNote": "clinical note for doctor"
     }
   ],
-  "nextSteps": ["actionable step 1", "actionable step 2", "actionable step 3"],
-  "followUpAnswer": "direct answer to the user's follow-up question if provided, otherwise empty string",
-  "disclaimer": "brief safety disclaimer stating this is not a clinical diagnosis"
+  "patientNextSteps": ["patient action 1", "patient action 2"],
+  "doctorNextSteps": ["clinical verification 1", "clinical verification 2"],
+  "followUpAnswer": "direct answer to follow-up question if provided, else empty string",
+  "disclaimer": "AI screening aid only — NOT a medical or dental diagnosis. It cannot rule out dental disease; always confirm with an in-person clinical examination."
 }`;
 
     const userTextParts = [
       `Radiograph type selected: ${xrayType}.`,
+      patientAge ? `Patient age: ${patientAge} years.` : "Patient age: Not provided (do not assume age).",
       notes ? `Reported symptoms / notes: ${notes}` : "No symptoms/notes provided.",
       followUpQuestion
         ? `Specific follow-up question to answer directly in followUpAnswer: ${followUpQuestion}`
         : "No follow-up question provided.",
-      "Please analyze this uploaded image and return ONLY the requested JSON.",
+      "Analyze the uploaded image carefully and return ONLY the requested JSON.",
     ];
 
     const groqRes = await fetch(GROQ_ENDPOINT, {
@@ -207,8 +237,9 @@ Respond ONLY with valid JSON matching this exact schema (no markdown fences, no 
       },
       body: JSON.stringify({
         model,
-        temperature: 0.2,
-        max_tokens: 1200,
+        temperature: 0,
+        seed: 42,
+        max_tokens: 1300,
         messages: [
           { role: "system", content: systemPrompt },
           {
@@ -231,7 +262,10 @@ Respond ONLY with valid JSON matching this exact schema (no markdown fences, no 
       else if (groqRes.status === 400 || groqRes.status === 404) {
         msg = `Groq rejected the request for model "${model}". Check GROQ_VISION_MODEL and image format.`;
       }
-      return NextResponse.json({ error: msg }, { status: groqRes.status >= 400 && groqRes.status < 600 ? groqRes.status : 502 });
+      return NextResponse.json(
+        { error: msg },
+        { status: groqRes.status >= 400 && groqRes.status < 600 ? groqRes.status : 502 }
+      );
     }
 
     const data = await groqRes.json();
@@ -239,54 +273,74 @@ Respond ONLY with valid JSON matching this exact schema (no markdown fences, no 
     const parsed = extractJsonObject(rawContent);
 
     if (!parsed) {
-      // Graceful fallback if the model returned plain prose
       const fallback: XrayAnalysisResult = {
         mode: "groq",
         model,
+        isDentalXray: true,
         imageQuality: "limited",
-        imageQualityNote: "AI returned unstructured text — review carefully.",
-        urgency: "soon",
+        imageQualityNote: "AI returned unstructured text — please review carefully or retake a clearer photo.",
+        urgency: "review",
         summary: "Preliminary AI observations generated.",
         patientExplanation: rawContent || "Unable to parse detailed response. Please try again.",
         doctorNotes: rawContent || "Unstructured response received from Groq Vision model.",
         findings: [],
-        nextSteps: [
-          "Review these observations in person with Dr. Prachi Khetan.",
-          "Retake the photo in bright even light without glare if the X-ray looks unclear.",
+        patientNextSteps: [
+          "Have Dr. Prachi Khetan examine your X-ray in person.",
+          "If the photo had glare or blur, try uploading a clearer photo.",
+        ],
+        doctorNextSteps: [
+          "Perform in-person clinical exam and review original radiograph.",
         ],
         followUpAnswer: followUpQuestion ? rawContent : undefined,
         disclaimer:
-          "AI screening aid only — NOT a clinical diagnosis. Always confirm with a qualified dentist and clinical examination.",
+          "AI screening aid only — NOT a medical or dental diagnosis. It cannot rule out dental disease; always confirm with an in-person clinical examination.",
       };
       return NextResponse.json(fallback);
     }
 
+    const isDentalXray = parsed.isDentalXray !== false;
     const validQuality = ["good", "limited", "unclear"].includes(parsed.imageQuality)
       ? parsed.imageQuality
       : "limited";
-    const validUrgency = ["routine", "soon", "urgent"].includes(parsed.urgency)
+    const validUrgency = ["review", "soon", "urgent", "retake"].includes(parsed.urgency)
       ? parsed.urgency
-      : "soon";
+      : !isDentalXray || validQuality === "unclear"
+        ? "retake"
+        : "review";
 
-    const findings: XrayFinding[] = Array.isArray(parsed.findings)
-      ? parsed.findings.slice(0, 8).map((f: any) => ({
-          area: sanitize(f?.area || "Observed region", 100),
-          observation: sanitize(f?.observation || "", 260),
-          severity: ["info", "low", "moderate", "high"].includes(f?.severity)
-            ? f.severity
-            : "info",
-          patientNote: sanitize(f?.patientNote || "", 320),
-          clinicalNote: sanitize(f?.clinicalNote || "", 320),
-        }))
-      : [];
+    const findings: XrayFinding[] =
+      isDentalXray && validQuality !== "unclear" && Array.isArray(parsed.findings)
+        ? parsed.findings.slice(0, 8).map((f: any) => {
+            const xPct = clampPct(f?.region?.xPct);
+            const yPct = clampPct(f?.region?.yPct);
+            return {
+              area: sanitize(f?.area || "Observed region", 100),
+              observation: sanitize(f?.observation || "", 260),
+              severity: ["info", "low", "moderate", "high"].includes(f?.severity)
+                ? f.severity
+                : "info",
+              confidence: ["low", "medium", "high"].includes(f?.confidence)
+                ? f.confidence
+                : "medium",
+              region: xPct !== null && yPct !== null ? { xPct, yPct } : null,
+              patientNote: sanitize(f?.patientNote || "", 320),
+              clinicalNote: sanitize(f?.clinicalNote || "", 320),
+            };
+          })
+        : [];
 
-    const nextSteps = Array.isArray(parsed.nextSteps)
-      ? parsed.nextSteps.slice(0, 6).map((s: any) => sanitize(s, 220)).filter(Boolean)
-      : ["Confirm these observations during an in-person dental examination."];
+    const patientNextSteps = Array.isArray(parsed.patientNextSteps)
+      ? parsed.patientNextSteps.slice(0, 5).map((s: any) => sanitize(s, 220)).filter(Boolean)
+      : ["Schedule an in-person dental check-up to confirm these observations."];
+
+    const doctorNextSteps = Array.isArray(parsed.doctorNextSteps)
+      ? parsed.doctorNextSteps.slice(0, 5).map((s: any) => sanitize(s, 220)).filter(Boolean)
+      : ["Correlate with clinical examination and vitality/periodontal testing."];
 
     const result: XrayAnalysisResult = {
       mode: "groq",
       model,
+      isDentalXray,
       imageQuality: validQuality,
       imageQualityNote: sanitize(parsed.imageQualityNote || "", 300),
       urgency: validUrgency,
@@ -294,11 +348,12 @@ Respond ONLY with valid JSON matching this exact schema (no markdown fences, no 
       patientExplanation: sanitize(parsed.patientExplanation || "", 1600),
       doctorNotes: sanitize(parsed.doctorNotes || "", 1600),
       findings,
-      nextSteps,
+      patientNextSteps,
+      doctorNextSteps,
       followUpAnswer: sanitize(parsed.followUpAnswer || "", 800) || undefined,
       disclaimer:
-        sanitize(parsed.disclaimer || "", 300) ||
-        "AI screening aid only — NOT a medical or dental diagnosis. Always confirm findings with a qualified dentist.",
+        sanitize(parsed.disclaimer || "", 320) ||
+        "AI screening aid only — NOT a medical or dental diagnosis. It cannot rule out dental disease; always confirm with an in-person clinical examination.",
     };
 
     return NextResponse.json(result);
