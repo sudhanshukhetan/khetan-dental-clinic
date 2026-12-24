@@ -107,12 +107,19 @@ function buildCrownGeometry(k: number, worn = false, abraded = false): THREE.Buf
   const rz0 = d.d * 0.5;
   const height = worn ? d.h * 0.78 : d.h;
 
-  const segU = k >= 6 ? 56 : 44; // radial segments
-  const segV = k >= 6 ? 26 : 22; // height rings
+  const segU = k >= 6 ? 72 : 56; // high-res radial segments for silky specular reflections
+  const segV = k >= 6 ? 32 : 28; // high-res vertical rings
 
   const positions: number[] = [];
+  const colors: number[] = [];
   const uvs: number[] = [];
   const indices: number[] = [];
+
+  const cNeck = new THREE.Color("#E5D1A4");
+  const cMid = new THREE.Color("#F8F4EA");
+  const cIncisal = new THREE.Color("#E9EEEF");
+  const cGroove = new THREE.Color("#D6C6A5");
+  const tmpColor = new THREE.Color();
 
   for (let iv = 0; iv <= segV; iv++) {
     const v = iv / segV; // 0 = CEJ collar, 1 = occlusal / incisal surface
@@ -126,6 +133,7 @@ function buildCrownGeometry(k: number, worn = false, abraded = false): THREE.Buf
       let x = 0;
       let y = v * height;
       let z = 0;
+      let grooveFactor = 0;
 
       if (k === 1 || k === 2) {
         // ---- INCISOR: shovel crown, labial convexity, palatal fossa, cingulum, incisal edge ----
@@ -217,6 +225,7 @@ function buildCrownGeometry(k: number, worn = false, abraded = false): THREE.Buf
         const rim = 0.055 * Math.pow(Math.min(1, Math.hypot(nx, nz * 0.9)), 2.2);
 
         y += env * (worn ? groove * 0.35 + rim * 0.2 : buccalCusp + lingualCusp + groove + rim);
+        grooveFactor = env * Math.exp(-Math.pow(nz / 0.28, 2)) * (1 - Math.min(1, nx * nx * 0.7));
         // Subtle inward dome near very top rim
         if (v > 0.9) {
           const cap = smoothstep(0.9, 1, v);
@@ -261,6 +270,7 @@ function buildCrownGeometry(k: number, worn = false, abraded = false): THREE.Buf
           ? (mdGroove + blGroove) * 0.25 + centralPit * 0.35
           : cusps + mdGroove + blGroove + centralPit;
         y += env * occOffset;
+        grooveFactor = env * Math.min(1, (Math.exp(-Math.pow(nz / 0.22, 2)) + Math.exp(-Math.pow(nx / 0.22, 2))) * 0.65);
 
         if (v > 0.92) {
           const cap = smoothstep(0.92, 1, v);
@@ -279,6 +289,22 @@ function buildCrownGeometry(k: number, worn = false, abraded = false): THREE.Buf
 
       positions.push(x, y, z);
       uvs.push(u, v);
+
+      // Anatomical vertex shading: warm cervical ivory -> pearlescent enamel -> subtle incisal/groove depth
+      if (v < 0.35) {
+        tmpColor.copy(cNeck).lerp(cMid, smoothstep(0, 0.35, v));
+      } else if (k <= 3 && v > 0.78) {
+        tmpColor.copy(cMid).lerp(cIncisal, smoothstep(0.78, 1, v));
+      } else {
+        tmpColor.copy(cMid);
+      }
+      if (grooveFactor > 0.01 && !worn) {
+        tmpColor.lerp(cGroove, grooveFactor * 0.85);
+      }
+      // Subtle interproximal contact darkening on mesial/distal sides
+      const prox = Math.pow(Math.abs(c), 3) * 0.05;
+      tmpColor.offsetHSL(0, 0, -prox);
+      colors.push(tmpColor.r, tmpColor.g, tmpColor.b);
     }
   }
 
@@ -318,6 +344,8 @@ function buildCrownGeometry(k: number, worn = false, abraded = false): THREE.Buf
   const topCenterIdx = positions.length / 3;
   positions.push(topAvgX, topAvgY, topAvgZ);
   uvs.push(0.5, 1);
+  const topCenterColor = k >= 4 && !worn ? cGroove : k <= 3 ? cIncisal : cMid;
+  colors.push(topCenterColor.r, topCenterColor.g, topCenterColor.b);
   for (let iu = 0; iu < segU; iu++) {
     indices.push(topStart + iu, topCenterIdx, topStart + iu + 1);
   }
@@ -326,12 +354,14 @@ function buildCrownGeometry(k: number, worn = false, abraded = false): THREE.Buf
   const botCenterIdx = positions.length / 3;
   positions.push(0, 0, 0);
   uvs.push(0.5, 0);
+  colors.push(cNeck.r, cNeck.g, cNeck.b);
   for (let iu = 0; iu < segU; iu++) {
     indices.push(iu, iu + 1, botCenterIdx);
   }
 
   const geo = new THREE.BufferGeometry();
   geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
   geo.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
   geo.setIndex(indices);
   geo.computeVertexNormals();

@@ -382,19 +382,23 @@ function AnatomicalTooth({
       >
         <meshPhysicalMaterial
           color={fx.stain || fx.dead ? "#FFFFFF" : "#FFFDF8"}
+          vertexColors={!fx.stain && !fx.dead}
           map={enamelMap ?? null}
           bumpMap={tex?.enamelBump ?? null}
-          bumpScale={0.014}
-          roughness={fx.stain ? 0.42 : 0.16}
-          metalness={0.02}
+          bumpScale={0.012}
+          roughness={fx.stain ? 0.42 : 0.14}
+          metalness={0.01}
+          ior={1.62}
           clearcoat={fx.stain ? 0.45 : 1.0}
-          clearcoatRoughness={0.14}
-          reflectivity={0.9}
+          clearcoatRoughness={0.09}
+          sheen={0.22}
+          sheenColor="#FFFDF8"
+          reflectivity={0.95}
           transparent={isTranslucent}
           opacity={effectiveOpacity}
           depthWrite={!isTranslucent || effectiveOpacity > 0.7}
           emissive={sel && !isolated ? "#B68D40" : "#000000"}
-          emissiveIntensity={sel && !isolated ? 0.24 : 0}
+          emissiveIntensity={sel && !isolated ? 0.18 : 0}
         />
       </mesh>
 
@@ -718,6 +722,7 @@ function Scene({
   inspectStyle,
   showSocket,
   showLabels,
+  jawOpenDeg,
   sel,
   issue,
   xray,
@@ -731,6 +736,7 @@ function Scene({
   inspectStyle: "cutaway" | "whole" | "xray";
   showSocket: boolean;
   showLabels: boolean;
+  jawOpenDeg: number;
   sel: number | null;
   issue: string | null;
   xray: boolean;
@@ -741,6 +747,7 @@ function Scene({
   clearGoal: () => void;
 }) {
   const effectiveXray = xray || (!!issue && DEEP_ISSUES.has(issue));
+  const jawRad = (jawOpenDeg * Math.PI) / 180;
 
   return (
     <>
@@ -813,9 +820,9 @@ function Scene({
           </Suspense>
         ) : (
           <>
+            {/* Upper Maxillary Arch */}
             <SculptedGum order={UPPER_ORDER} up xray={effectiveXray} onPick={onPick} />
-            <SculptedGum order={LOWER_ORDER} up={false} xray={effectiveXray} onPick={onPick} />
-            {ALL_TEETH.map((f) => (
+            {UPPER_ORDER.map((f) => (
               <AnatomicalTooth
                 key={f}
                 f={f}
@@ -826,6 +833,23 @@ function Scene({
                 onPick={onPick}
               />
             ))}
+            {/* Lower Mandibular Arch hinged at TMJ pivot [0, 0.8, -5.8] */}
+            <group position={[0, 0.8, -5.8]} rotation={[jawRad, 0, 0]}>
+              <group position={[0, -0.8, 5.8]}>
+                <SculptedGum order={LOWER_ORDER} up={false} xray={effectiveXray} onPick={onPick} />
+                {LOWER_ORDER.map((f) => (
+                  <AnatomicalTooth
+                    key={f}
+                    f={f}
+                    sel={sel === f}
+                    dimmed={sel !== null && sel !== f && !!issue && DEEP_ISSUES.has(issue)}
+                    issue={issue}
+                    xrayEnamel={sel === f && xray}
+                    onPick={onPick}
+                  />
+                ))}
+              </group>
+            </group>
           </>
         )}
       </group>
@@ -942,6 +966,7 @@ export default function JawViewer() {
   const [inspectStyle, setInspectStyle] = useState<"cutaway" | "whole" | "xray">("cutaway");
   const [showSocket, setShowSocket] = useState(true);
   const [showLabels, setShowLabels] = useState(true);
+  const [jawOpenDeg, setJawOpenDeg] = useState(6);
   const [xray, setXray] = useState(false);
   const [model, setModel] = useState<string | null>(null);
   const [cameraGoal, setCameraGoal] = useState<CameraGoal>(null);
@@ -1154,6 +1179,7 @@ export default function JawViewer() {
                 inspectStyle={inspectStyle}
                 showSocket={showSocket}
                 showLabels={showLabels}
+                jawOpenDeg={jawOpenDeg}
                 sel={sel}
                 issue={issue}
                 xray={xray}
@@ -1188,6 +1214,19 @@ export default function JawViewer() {
               </option>
             ))}
           </select>
+          {mode === "jaw" && !model && (
+            <label className="flex items-center gap-2 rounded-full border border-line bg-white px-3 py-1.5 text-xs">
+              <span className="opacity-75 whitespace-nowrap">Open jaw ({jawOpenDeg}°)</span>
+              <input
+                type="range"
+                min={0}
+                max={28}
+                value={jawOpenDeg}
+                onChange={(e) => setJawOpenDeg(+e.target.value)}
+                className="w-24 accent-[#B68D40]"
+              />
+            </label>
+          )}
         </div>
 
         <div className="flex flex-wrap gap-1.5 items-center">

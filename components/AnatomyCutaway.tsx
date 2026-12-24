@@ -109,7 +109,7 @@ export default function AnatomyCutaway({
   const rootSpread = multiRoot ? (isMolar ? 0.42 : 0.28) : 0;
 
   // 1. Sculpted Enamel Cap (outer shell + cut face)
-  const { enamelGeo, enamelCutGeo, dentinGeo, dentinCutGeo, pulpCutGeo, boneGeo, boneCutGeo, gumGeo, gumCutGeo } =
+  const { enamelGeo, enamelCutGeo, dentinGeo, dentinCutGeo, pulpCutGeo, boneGeo, boneCutGeo, pdlCutGeo, gumGeo, gumCutGeo } =
     useMemo(() => {
       // Enamel outer silhouette (right side r >= 0, mirrored smoothly via Lathe + Shape)
       const cuspDip = isMolar || isPremolar ? (worn ? 0.02 : 0.16) : 0;
@@ -270,6 +270,24 @@ export default function AnatomyCutaway({
         [boneW * 1.04, gumBot],
       ];
 
+      const boneCutGeo = makeCutFace(boneFacePts);
+
+      // Periodontal ligament (PDL) thin fibrous sling lining the socket wall
+      const pdlPts: [number, number][] = [
+        [-crownW * 0.76, boneYTop],
+        [-crownW * 0.69, -rootLen * 0.35],
+        [-0.17, -rootLen - 0.1],
+        [0.17, -rootLen - 0.1],
+        [crownW * 0.69, -rootLen * 0.35],
+        [crownW * 0.76, boneYTop],
+        [crownW * 0.71, boneYTop],
+        [crownW * 0.64, -rootLen * 0.35],
+        [0.13, -rootLen - 0.06],
+        [-0.13, -rootLen - 0.06],
+        [-crownW * 0.64, -rootLen * 0.35],
+        [-crownW * 0.71, boneYTop],
+      ];
+
       return {
         enamelGeo: makeHalfLathe(enamelOuter),
         enamelCutGeo: makeCutFace(enamelFacePts),
@@ -277,7 +295,8 @@ export default function AnatomyCutaway({
         dentinCutGeo: makeCutFace(dentinFacePts),
         pulpCutGeo: makeCutFace(pulpFacePts),
         boneGeo: makeHalfLathe(boneLathePts),
-        boneCutGeo: makeCutFace(boneFacePts),
+        boneCutGeo,
+        pdlCutGeo: makeCutFace(pdlPts),
         gumGeo: makeHalfLathe(gumLathePts),
         gumCutGeo: makeCutFace(gumFacePts),
       };
@@ -340,6 +359,7 @@ export default function AnatomyCutaway({
       pulpCutGeo.dispose();
       boneGeo.dispose();
       boneCutGeo.dispose();
+      pdlCutGeo.dispose();
       gumGeo.dispose();
       gumCutGeo.dispose();
       vessels.arteryMain.dispose();
@@ -401,6 +421,10 @@ export default function AnatomyCutaway({
               bumpScale={0.045}
               roughness={0.88}
             />
+          </mesh>
+          {/* Periodontal Ligament (PDL) fibrous sling */}
+          <mesh geometry={pdlCutGeo} position={[0, 0, 0.003]}>
+            <meshStandardMaterial color="#F2D2D8" roughness={0.7} />
           </mesh>
           {/* Gingiva (Gum) collar */}
           <mesh geometry={gumGeo}>
