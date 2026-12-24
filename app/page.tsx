@@ -8,6 +8,7 @@ import { SERVICES } from "@/lib/data";
 import { validateIndianPhone } from "@/lib/phone";
 import PhoneInput from "@/components/PhoneInput";
 import GoogleAuthButton from "@/components/GoogleAuthButton";
+import PatientInbox from "@/components/PatientInbox";
 import {
   type Slot,
   bookAppointment,
@@ -107,9 +108,9 @@ export default function Home() {
             <a href="#ask" className="opacity-75 hover:opacity-100 transition">
               Ask
             </a>
-            <Link href="/status" className="opacity-75 hover:opacity-100 transition">
+            <a href="#status" className="opacity-75 hover:opacity-100 transition">
               Status
-            </Link>
+            </a>
             <GoogleAuthButton onUserChange={setUser} />
             <Link
               href="/admin"
@@ -172,13 +173,13 @@ export default function Home() {
             >
               Ask the Doctor
             </a>
-            <Link
-              href="/status"
+            <a
+              href="#status"
               onClick={() => setMenuOpen(false)}
               className="rounded-xl px-3 py-2.5 hover:bg-cream transition"
             >
-              My Appointments &amp; Messages
-            </Link>
+              My Bookings &amp; Status
+            </a>
             <Link
               href="/admin"
               onClick={() => setMenuOpen(false)}
@@ -334,6 +335,10 @@ export default function Home() {
       <Divider />
 
       <Ask user={user} />
+
+      <Divider />
+
+      <PatientInbox user={user} embedded />
 
       <Divider />
 
@@ -677,12 +682,12 @@ function Booking({
                 >
                   Save via SMS
                 </a>
-                <Link
-                  href={`/status?id=${bookedInfo.id}`}
+                <a
+                  href="#status"
                   className="pill !py-1.5 !px-3 !text-xs !min-h-[34px]"
                 >
                   Check / Reschedule / Cancel
-                </Link>
+                </a>
               </div>
             )}
           </div>
@@ -786,9 +791,9 @@ function Ask({ user }: { user: User | null }) {
             className="text-sm rounded-xl bg-sage/50 px-3.5 py-2.5 flex items-center justify-between gap-2 flex-wrap"
           >
             <span>{m}</span>
-            <Link href="/status" className="underline text-xs font-medium">
+            <a href="#status" className="underline text-xs font-medium">
               Check Status →
-            </Link>
+            </a>
           </div>
         )}
       </form>

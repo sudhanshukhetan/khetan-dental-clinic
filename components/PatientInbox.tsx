@@ -259,9 +259,11 @@ function RecordCard({
 export default function PatientInbox({
   user,
   initialId = "",
+  embedded = false,
 }: {
   user?: User | null;
   initialId?: string;
+  embedded?: boolean;
 }) {
   const [uidData, setUidData] = useState<{ appointments: Row[]; queries: Row[] }>({
     appointments: [],
@@ -346,9 +348,15 @@ export default function PatientInbox({
   return (
     <section id="status" className="space-y-4">
       <div>
-        <h1 className="font-display text-3xl sm:text-4xl font-semibold">
-          My Bookings &amp; Doctor Messages
-        </h1>
+        {embedded ? (
+          <h2 className="font-display text-3xl font-semibold">
+            My Bookings &amp; Doctor Messages
+          </h2>
+        ) : (
+          <h1 className="font-display text-3xl sm:text-4xl font-semibold">
+            My Bookings &amp; Doctor Messages
+          </h1>
+        )}
         <p className="text-sm opacity-75 mt-1">
           Check your appointment status, read messages from Dr. Prachi, reschedule, or cancel using <b>either</b> your 10-digit phone number or your Booking / Query ID.
           {user ? ` Signed-in bookings for ${user.email} also appear below.` : ""}
