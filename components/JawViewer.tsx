@@ -1191,6 +1191,14 @@ export default function JawViewer() {
               />
             </Canvas>
           </CanvasErrorBoundary>
+          {sel && (
+            <a
+              href="#tooth-details"
+              className="lg:hidden absolute right-3 bottom-3 z-10 rounded-full bg-brass text-white px-3 py-1.5 text-[11px] font-medium shadow-md"
+            >
+              Tooth details ↓
+            </a>
+          )}
         </div>
 
         {/* Camera Controls & Quick Angles */}
@@ -1270,7 +1278,7 @@ export default function JawViewer() {
       </div>
 
       {/* Right Side Educational Panel */}
-      <aside className="space-y-3" aria-live="polite">
+      <aside id="tooth-details" className="space-y-3" aria-live="polite">
         <ArchMap sel={sel} onPick={pick} />
 
         {!sel || !ty ? (

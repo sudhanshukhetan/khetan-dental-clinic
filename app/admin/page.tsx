@@ -220,55 +220,57 @@ function Dash({
   onExit: () => void;
 }) {
   const tabs = [
-    "Slots",
     "Appointments",
+    "Slots",
+    "Queries & Services",
     "Medicines",
-    "Services & Queries",
     "AI X-Ray",
   ] as const;
-  const [t, setT] = useState<(typeof tabs)[number]>("Slots");
+  const [t, setT] = useState<(typeof tabs)[number]>("Appointments");
 
   return (
-    <main className="max-w-5xl mx-auto p-5 pb-16">
-      <div className="flex justify-between items-center gap-3 mb-4 flex-wrap">
-        <div>
-          <div className="flex items-center gap-2.5 flex-wrap">
-            <h1 className="font-display text-3xl font-semibold">
-              Clinic Dashboard
-            </h1>
-            <span className="rounded-full bg-sage px-2.5 py-0.5 text-[11px] font-medium">
-              {isLocal ? "Local Preview" : "Firebase Live"}
-            </span>
+    <main className="max-w-5xl mx-auto px-4 sm:px-5 pb-20">
+      <div className="sticky top-0 z-30 -mx-4 sm:-mx-5 px-4 sm:px-5 pt-3 pb-2 bg-cream/95 backdrop-blur-md border-b border-line/70 mb-4 space-y-2.5">
+        <div className="flex justify-between items-center gap-2">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
+              <h1 className="font-display text-2xl sm:text-3xl font-semibold truncate">
+                Clinic Dashboard
+              </h1>
+              <span className="rounded-full bg-sage px-2 py-0.5 text-[10px] font-medium shrink-0">
+                {isLocal ? "Local Preview" : "Live"}
+              </span>
+            </div>
+            <div className="flex items-center gap-2 text-[11px] opacity-75 truncate">
+              <Link href="/" className="underline hover:opacity-100">
+                ← Website
+              </Link>
+              {authEmail && <span className="truncate">· {authEmail}</span>}
+            </div>
           </div>
-          {authEmail && (
-            <p className="text-xs opacity-70">Signed in as {authEmail}</p>
-          )}
-          <Link href="/" className="text-xs underline opacity-70 hover:opacity-100">
-            ← View patient website
-          </Link>
-        </div>
-        <button className="pill" onClick={onExit}>
-          {isLocal ? "Lock preview" : "Sign out"}
-        </button>
-      </div>
-
-      <div className="flex gap-2 mb-5 overflow-x-auto sm:flex-wrap pb-1">
-        {tabs.map((x) => (
-          <button
-            key={x}
-            className="pill whitespace-nowrap shrink-0"
-            aria-pressed={t === x}
-            onClick={() => setT(x)}
-          >
-            {x}
+          <button className="pill !min-h-[38px] !py-1.5 !px-3.5 !text-xs shrink-0" onClick={onExit}>
+            {isLocal ? "Lock" : "Sign out"}
           </button>
-        ))}
+        </div>
+
+        <div className="flex gap-1.5 overflow-x-auto sm:flex-wrap pb-1">
+          {tabs.map((x) => (
+            <button
+              key={x}
+              className="pill !min-h-[38px] !py-1.5 !px-3.5 !text-xs whitespace-nowrap shrink-0"
+              aria-pressed={t === x}
+              onClick={() => setT(x)}
+            >
+              {x}
+            </button>
+          ))}
+        </div>
       </div>
 
-      {t === "Slots" && <Slots />}
       {t === "Appointments" && <Appts />}
+      {t === "Slots" && <Slots />}
+      {t === "Queries & Services" && <SvcQ />}
       {t === "Medicines" && <Meds />}
-      {t === "Services & Queries" && <SvcQ />}
       {t === "AI X-Ray" && <XrayAnalyzer defaultView="doctor" compact />}
     </main>
   );
@@ -300,9 +302,25 @@ function Slots() {
     }
   }
 
+  async function handleQuickDay() {
+    if (!d) return setMsg("Please select a date first.");
+    setMsg("");
+    setBusy(true);
+    try {
+      await Promise.all(
+        ["10:00", "11:30", "15:30", "17:00"].map((tmSlot) => addSlot(d, tmSlot, cap))
+      );
+      setMsg(`Added 4 clinic slots for ${d}.`);
+    } catch (err) {
+      setMsg(friendlyFirestoreError(err, "Could not add day slots."));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <div className="space-y-4">
-      <div className="card p-4 grid grid-cols-1 sm:flex gap-2 flex-wrap items-center">
+      <div className="card p-4 grid grid-cols-1 sm:flex gap-2.5 flex-wrap items-center">
         <input
           type="date"
           className="inp w-full sm:w-auto"
@@ -328,6 +346,14 @@ function Slots() {
           onClick={handleAdd}
         >
           {busy ? "Saving…" : "Add slot"}
+        </button>
+        <button
+          type="button"
+          className="pill w-full sm:w-auto !text-xs"
+          disabled={busy}
+          onClick={handleQuickDay}
+        >
+          + Add 4 slots for {d || "day"}
         </button>
       </div>
 
@@ -392,9 +418,18 @@ function Slots() {
 function Appts() {
   const { rows: a, error } = useCol("appointments", "createdAt");
   const [q, setQ] = useState("");
+  const [statusFilter, setStatusFilter] = useState<string>("All");
   const [errMsg, setErrMsg] = useState("");
+  const counts = {
+    All: a.length,
+    Pending: a.filter((x) => x.status === "Pending").length,
+    Confirmed: a.filter((x) => x.status === "Confirmed").length,
+    Completed: a.filter((x) => x.status === "Completed").length,
+    Cancelled: a.filter((x) => x.status === "Cancelled").length,
+  };
   const list = [...a]
     .reverse()
+    .filter((x) => statusFilter === "All" || x.status === statusFilter)
     .filter((x) =>
       `${x.name ?? ""} ${x.phone ?? ""} ${x.service ?? ""}`
         .toLowerCase()
@@ -449,6 +484,19 @@ function Appts() {
           {error || errMsg}
         </p>
       )}
+      <div className="flex gap-1.5 overflow-x-auto pb-1">
+        {(["All", "Pending", "Confirmed", "Completed", "Cancelled"] as const).map((st) => (
+          <button
+            key={st}
+            type="button"
+            className="pill !min-h-[36px] !py-1 !px-3 !text-xs whitespace-nowrap shrink-0"
+            aria-pressed={statusFilter === st}
+            onClick={() => setStatusFilter(st)}
+          >
+            {st} ({counts[st]})
+          </button>
+        ))}
+      </div>
       <div className="flex gap-2 flex-wrap sm:flex-nowrap">
         <input
           className="inp"
@@ -497,13 +545,19 @@ function Appts() {
               </button>
             ))}
             <a
+              className="pill"
+              href={`tel:+91${x.phone}`}
+            >
+              Call
+            </a>
+            <a
               className="pill !border-emerald-300 !text-emerald-800 hover:!bg-emerald-50"
               target="_blank"
               rel="noopener noreferrer"
               href={`https://wa.me/91${x.phone}?text=${encodeURIComponent(
                 `Khetan Dental Care update\nBooking ID: ${x.id}\nDate: ${x.date} at ${x.time}\nStatus: ${x.status}${
                   x.patientMessage ? `\nMessage from Dr. Prachi: ${x.patientMessage}` : ""
-                }\nCheck live status: https://khetan-dental-clinic.vercel.app/status?id=${x.id}`
+                }\nCheck live status: https://khetan-dental-care.vercel.app/status?id=${x.id}`
               )}`}
             >
               Notify on WhatsApp
@@ -542,6 +596,8 @@ function Meds() {
   const [p, setP] = useState("");
   const [s, setS] = useState("");
   const [errMsg, setErrMsg] = useState("");
+  const [editPriceId, setEditPriceId] = useState<string | null>(null);
+  const [editPriceVal, setEditPriceVal] = useState("");
 
   async function add() {
     if (!n.trim()) return;
@@ -605,28 +661,67 @@ function Meds() {
               <span className="ml-2 text-xs opacity-60">(Hidden)</span>
             )}
           </span>
-          <span className="flex gap-2">
+          <span className="flex gap-2 flex-wrap items-center w-full sm:w-auto">
             <button
-              className="pill"
-              onClick={() => updateMedicine(x.id, { stock: x.stock + 10 })}
+              className="pill !min-h-[38px] !px-3 !text-xs"
+              onClick={() =>
+                updateMedicine(x.id, { stock: Math.max(0, x.stock - 1) }).catch((e) =>
+                  setErrMsg(friendlyFirestoreError(e))
+                )
+              }
+            >
+              -1
+            </button>
+            <button
+              className="pill !min-h-[38px] !px-3 !text-xs"
+              onClick={() =>
+                updateMedicine(x.id, { stock: x.stock + 10 }).catch((e) =>
+                  setErrMsg(friendlyFirestoreError(e))
+                )
+              }
             >
               +10
             </button>
+            {editPriceId === x.id ? (
+              <span className="flex gap-1.5 items-center">
+                <input
+                  type="number"
+                  className="inp !w-24 !py-1.5 !min-h-[36px]"
+                  value={editPriceVal}
+                  onChange={(e) => setEditPriceVal(e.target.value)}
+                />
+                <button
+                  className="cta !min-h-[36px] !py-1 !px-3 !text-xs"
+                  onClick={() => {
+                    const num = Number(editPriceVal);
+                    if (!Number.isNaN(num) && num >= 0) {
+                      updateMedicine(x.id, { price: num }).catch((e) =>
+                        setErrMsg(friendlyFirestoreError(e))
+                      );
+                    }
+                    setEditPriceId(null);
+                  }}
+                >
+                  Save
+                </button>
+              </span>
+            ) : (
+              <button
+                className="pill !min-h-[38px] !px-3 !text-xs"
+                onClick={() => {
+                  setEditPriceId(x.id);
+                  setEditPriceVal(String(x.price));
+                }}
+              >
+                Edit ₹
+              </button>
+            )}
             <button
-              className="pill"
-              onClick={() => {
-                const v = prompt("New price", String(x.price));
-                if (v !== null && !Number.isNaN(+v)) {
-                  updateMedicine(x.id, { price: +v });
-                }
-              }}
-            >
-              Price
-            </button>
-            <button
-              className="pill"
+              className="pill !min-h-[38px] !px-3 !text-xs"
               onClick={() =>
-                updateMedicine(x.id, { available: !x.available })
+                updateMedicine(x.id, { available: !x.available }).catch((e) =>
+                  setErrMsg(friendlyFirestoreError(e))
+                )
               }
             >
               {x.available ? "Hide" : "Show"}
@@ -651,6 +746,64 @@ function SvcQ() {
         </p>
       )}
       <div>
+        <h2 className="font-display text-2xl font-semibold mb-2">
+          Patient queries ({qs.length})
+        </h2>
+        {!qs.length && !qsErr && (
+          <p className="text-sm opacity-70">
+            No queries yet. Submit one from the Ask the Doctor form on the
+            homepage.
+          </p>
+        )}
+        <div className="space-y-3">
+          {[...qs].reverse().map((x) => (
+            <div key={x.id} className="card p-4 space-y-2.5">
+              <b>
+                {x.name} · {x.phone}
+              </b>
+              <p className="text-sm">{x.question}</p>
+              <textarea
+                className="inp"
+                rows={2}
+                placeholder="Reply note (shown on website & WhatsApp)"
+                defaultValue={x.reply}
+                onBlur={(e) =>
+                  updateQuery(x.id, { reply: clean(e.target.value, 1000) }).catch((err) =>
+                    setErrMsg(friendlyFirestoreError(err))
+                  )
+                }
+              />
+              <div className="flex gap-2 flex-wrap">
+                <button
+                  className="pill"
+                  onClick={() =>
+                    updateQuery(x.id, {
+                      status: x.status === "Replied" ? "New" : "Replied",
+                    }).catch((err) => setErrMsg(friendlyFirestoreError(err)))
+                  }
+                >
+                  {x.status}
+                </button>
+                <a className="pill" href={`tel:+91${x.phone}`}>
+                  Call
+                </a>
+                <a
+                  className="pill"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  href={`https://wa.me/91${x.phone}?text=${encodeURIComponent(
+                    `Khetan Dental Care — Reply from Dr. Prachi:\n${x.reply ?? ""}\nView on site: https://khetan-dental-care.vercel.app/#status`
+                  )}`}
+                >
+                  Reply on WhatsApp
+                </a>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      <div>
         <h2 className="font-display text-2xl font-semibold mb-2">Services</h2>
         {!sv.length && !svErr && (
           <button
@@ -669,61 +822,12 @@ function SvcQ() {
               <input
                 className="inp w-full sm:w-44"
                 defaultValue={x.fee}
-                onBlur={(e) => updateService(x.id, e.target.value)}
-              />
-            </div>
-          ))}
-        </div>
-      </div>
-
-      <div>
-        <h2 className="font-display text-2xl font-semibold mb-2">
-          Patient queries
-        </h2>
-        {!qs.length && (
-          <p className="text-sm opacity-70">
-            No queries yet. Submit one from the Ask the Doctor form on the
-            homepage.
-          </p>
-        )}
-        <div className="space-y-3">
-          {[...qs].reverse().map((x) => (
-            <div key={x.id} className="card p-4 space-y-2.5">
-              <b>
-                {x.name} · {x.phone}
-              </b>
-              <p className="text-sm">{x.question}</p>
-              <textarea
-                className="inp"
-                rows={2}
-                placeholder="Reply note"
-                defaultValue={x.reply}
                 onBlur={(e) =>
-                  updateQuery(x.id, { reply: clean(e.target.value, 1000) })
+                  updateService(x.id, e.target.value).catch((err) =>
+                    setErrMsg(friendlyFirestoreError(err))
+                  )
                 }
               />
-              <div className="flex gap-2 flex-wrap">
-                <button
-                  className="pill"
-                  onClick={() =>
-                    updateQuery(x.id, {
-                      status: x.status === "Replied" ? "New" : "Replied",
-                    })
-                  }
-                >
-                  {x.status}
-                </button>
-                <a
-                  className="pill"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  href={`https://wa.me/91${x.phone}?text=${encodeURIComponent(
-                    `Khetan Dental Care — Reply from Dr. Prachi:\n${x.reply ?? ""}\nView on site: https://khetan-dental-clinic.vercel.app/status`
-                  )}`}
-                >
-                  Reply on WhatsApp
-                </a>
-              </div>
             </div>
           ))}
         </div>
