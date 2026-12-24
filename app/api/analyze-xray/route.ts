@@ -109,7 +109,7 @@ function buildDemoResult(
     ],
     followUpAnswer: qNote,
     disclaimer:
-      "AI screening aid for education and preliminary review only — NOT a medical or dental diagnosis. Never rely on this output to rule out a dental problem; always confirm with an in-person examination.",
+      "AI screening aid processed via external Groq AI — NOT a medical or dental diagnosis. Never rely on this output to rule out a dental problem; always confirm with an in-person examination.",
   };
 }
 

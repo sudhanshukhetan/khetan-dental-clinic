@@ -4,11 +4,10 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import type { User } from "firebase/auth";
 import { WA, clean, IS_FIREBASE_CONFIGURED } from "@/lib/firebase";
-import { SERVICES, SKILLS } from "@/lib/data";
+import { SERVICES } from "@/lib/data";
 import { validateIndianPhone } from "@/lib/phone";
 import PhoneInput from "@/components/PhoneInput";
 import GoogleAuthButton from "@/components/GoogleAuthButton";
-import PatientInbox from "@/components/PatientInbox";
 import {
   type Slot,
   bookAppointment,
@@ -303,26 +302,21 @@ export default function Home() {
             <span>PK</span>
           )}
         </div>
-        <div className="space-y-2 text-sm leading-relaxed">
+        <div className="space-y-2.5 text-sm leading-relaxed">
           <h2 className="font-display text-3xl font-semibold">
             Dr. Prachi Khetan, BDS
           </h2>
+          <p className="opacity-85">
+            Dental Surgeon · Fellowship-trained in Implantology &amp; Impaction · Endodontics &amp; CPR certified · Community oral health outreach
+          </p>
           <p>
-            <b>Education:</b> BDS, RUHS Jaipur (Expected 2026, 70%) · HS,
-            Ramanujan Junior College, Nagaon (2020, 83%) · HSLC, St Basil&apos;s
-            Academy, Chaparmukh (2018, 91.17%)
+            <b>Key treatments:</b> Root Canal Treatment (RCT), Tooth-Coloured Fillings, Dental Implants, Wisdom Tooth &amp; Impaction Surgery, Ultrasonic Scaling, Teeth Whitening, Crowns &amp; Bridges
+          </p>
+          <p>
+            <b>Clinic timings:</b> Open all days · 10:00 AM – 7:00 PM
           </p>
           <p>
             <b>Languages:</b> English, Assamese, Hindi, Marwadi
-          </p>
-          <p>
-            <b>Skills:</b> {SKILLS}
-          </p>
-          <p>
-            <b>Highlights:</b> Fellowship in Implantology &amp; Impaction ·
-            Coltene Endodontics Workshop · CPR Workshop · Top-3 batch rank
-            across 4 BDS years · Oral health camps at Paathshala NGO &amp;
-            Saraswati Vidya Niketan School, Jaipur
           </p>
           <p className="break-all sm:break-normal">
             <a
@@ -345,7 +339,7 @@ export default function Home() {
 
       <Divider />
 
-      <PatientInbox user={user} compact />
+      <VisitAndReviews />
 
       <footer className="mt-16 text-center text-xs opacity-60 space-y-1">
         <p>
@@ -389,9 +383,20 @@ function Booking({
   const [slots, setSlots] = useState<Slot[]>([]);
   const [sel, setSel] = useState<Slot | null>(null);
   const [msg, setMsg] = useState("");
-  const [wa, setWa] = useState("");
+  const [bookedInfo, setBookedInfo] = useState<{
+    id: string;
+    waUrl: string;
+    smsUrl: string;
+  } | null>(null);
+  const [copiedId, setCopiedId] = useState(false);
   const [busy, setBusy] = useState(false);
   const [openDates, setOpenDates] = useState<{ date: string; count: number }[]>([]);
+  const [fieldErrs, setFieldErrs] = useState<{
+    name?: string;
+    phone?: string;
+    slot?: string;
+    consent?: string;
+  }>({});
 
   useEffect(() => {
     const today = getLocalTodayISO();
@@ -430,15 +435,23 @@ function Booking({
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setMsg("");
-    setWa("");
+    setBookedInfo(null);
     const name = clean(f.name, 80);
     const phoneCheck = validateIndianPhone(f.phone);
+
+    const nextErrs: typeof fieldErrs = {};
+    if (!name) nextErrs.name = "Please enter your full name.";
     if (phoneCheck.status !== "valid") {
-      return setMsg(phoneCheck.message || "Please enter a valid 10-digit mobile number.");
+      nextErrs.phone = phoneCheck.message || "Enter a valid 10-digit mobile number.";
     }
-    if (!name || !sel || !f.consent) {
-      return setMsg("Please complete name, time slot, and consent.");
+    if (!sel) nextErrs.slot = "Please pick an available time slot.";
+    if (!f.consent) nextErrs.consent = "Please tick the consent box to continue.";
+
+    setFieldErrs(nextErrs);
+    if (Object.keys(nextErrs).length > 0 || !sel) {
+      return setMsg("Please fix the highlighted fields above.");
     }
+
     const phone = phoneCheck.normalized;
     setBusy(true);
     try {
@@ -453,10 +466,13 @@ function Booking({
         uid: user?.uid,
       });
       const text = `Khetan Dental Care booking\nID: ${id}\nName: ${name}\nPhone: ${phone}\nService: ${f.service}\nDate: ${f.date} at ${sel.time}`;
-      const url = `https://wa.me/${WA}?text=${encodeURIComponent(text)}`;
-      setWa(url);
-      setMsg(`Booked! ID ${id}`);
+      const waUrl = `https://wa.me/${WA}?text=${encodeURIComponent(text)}`;
+      const smsBody = `Khetan Dental Care Booking\nID: ${id}\nDate: ${f.date} at ${sel.time}\nService: ${f.service}\nCheck/Cancel/Reschedule: https://khetan-dental-clinic.vercel.app/status?id=${id}`;
+      const smsUrl = `sms:?&body=${encodeURIComponent(smsBody)}`;
+      setBookedInfo({ id, waUrl, smsUrl });
+      setMsg(`Appointment requested! Save your Booking ID: ${id}`);
       setSel(null);
+      setFieldErrs({});
       setF((prev) => ({
         ...prev,
         name: "",
@@ -481,21 +497,40 @@ function Booking({
       <h2 className="font-display text-3xl font-semibold mb-4">
         Book an appointment
       </h2>
-      <form onSubmit={submit} className="card p-5 sm:p-6 grid gap-3.5">
+      <form onSubmit={submit} noValidate className="card p-5 sm:p-6 grid gap-3.5">
         <div className="grid sm:grid-cols-2 gap-3.5">
-          <input
-            className="inp"
-            placeholder="Full name"
-            maxLength={80}
-            value={f.name}
-            onChange={(e) => setF({ ...f, name: e.target.value })}
-            required
-          />
-          <PhoneInput
-            value={f.phone}
-            onChange={(phone) => setF({ ...f, phone })}
-            placeholder="Phone (10-digit mobile)"
-          />
+          <div>
+            <input
+              className={`inp ${fieldErrs.name ? "border-red-500" : ""}`}
+              placeholder="Full name"
+              maxLength={80}
+              value={f.name}
+              onChange={(e) => {
+                setF({ ...f, name: e.target.value });
+                if (fieldErrs.name) setFieldErrs({ ...fieldErrs, name: undefined });
+              }}
+            />
+            {fieldErrs.name && (
+              <p role="alert" className="mt-1 text-xs text-red-600">
+                {fieldErrs.name}
+              </p>
+            )}
+          </div>
+          <div>
+            <PhoneInput
+              value={f.phone}
+              onChange={(phone) => {
+                setF({ ...f, phone });
+                if (fieldErrs.phone) setFieldErrs({ ...fieldErrs, phone: undefined });
+              }}
+              placeholder="Phone (10-digit mobile)"
+            />
+            {fieldErrs.phone && validateIndianPhone(f.phone).status === "empty" && (
+              <p role="alert" className="mt-1 text-xs text-red-600">
+                {fieldErrs.phone}
+              </p>
+            )}
+          </div>
         </div>
         <div className="grid sm:grid-cols-2 gap-3.5">
           <select
@@ -513,7 +548,6 @@ function Booking({
             min={minDate}
             value={f.date}
             onChange={(e) => setF({ ...f, date: e.target.value })}
-            required
           />
         </div>
         <div>
@@ -557,12 +591,20 @@ function Booking({
                 key={s.id}
                 className="pill"
                 aria-pressed={sel?.id === s.id}
-                onClick={() => setSel(s)}
+                onClick={() => {
+                  setSel(s);
+                  if (fieldErrs.slot) setFieldErrs({ ...fieldErrs, slot: undefined });
+                }}
               >
                 {s.time} · {s.capacity - s.booked} left
               </button>
             ))}
           </div>
+          {fieldErrs.slot && (
+            <p role="alert" className="mt-1.5 text-xs text-red-600">
+              {fieldErrs.slot}
+            </p>
+          )}
         </div>
         <textarea
           className="inp"
@@ -572,40 +614,80 @@ function Booking({
           value={f.notes}
           onChange={(e) => setF({ ...f, notes: e.target.value })}
         />
-        <label className="text-sm flex gap-2 items-start cursor-pointer">
-          <input
-            type="checkbox"
-            className="mt-1 accent-[#B68D40]"
-            checked={f.consent}
-            onChange={(e) => setF({ ...f, consent: e.target.checked })}
-          />
-          <span>
-            I consent to the clinic storing these details to manage my
-            appointment.
-          </span>
-        </label>
-        <div className="flex items-center gap-3 flex-wrap">
-          <button className="cta w-fit" disabled={busy}>
-            {busy ? "Booking..." : "Confirm booking"}
-          </button>
-          {wa && (
-            <a
-              className="pill"
-              href={wa}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              Send confirmation on WhatsApp
-            </a>
+        <div>
+          <label className="text-sm flex gap-2 items-start cursor-pointer">
+            <input
+              type="checkbox"
+              className="mt-1 accent-[#B68D40]"
+              checked={f.consent}
+              onChange={(e) => {
+                setF({ ...f, consent: e.target.checked });
+                if (fieldErrs.consent) setFieldErrs({ ...fieldErrs, consent: undefined });
+              }}
+            />
+            <span>
+              I consent to the clinic storing these details to manage my
+              appointment.
+            </span>
+          </label>
+          {fieldErrs.consent && (
+            <p role="alert" className="mt-1 text-xs text-red-600">
+              {fieldErrs.consent}
+            </p>
           )}
         </div>
+        <div className="flex items-center gap-3 flex-wrap">
+          <button className="cta w-full sm:w-fit" disabled={busy}>
+            {busy ? "Booking..." : "Confirm booking"}
+          </button>
+        </div>
         {msg && (
-          <p
+          <div
             role="status"
-            className="text-sm rounded-xl bg-sage/50 px-3.5 py-2"
+            className={`text-sm rounded-xl px-4 py-3 space-y-2.5 ${
+              bookedInfo
+                ? "bg-sage/45 border border-brass/30"
+                : "bg-red-50 border border-red-200 text-red-700"
+            }`}
           >
-            {msg}
-          </p>
+            <p className="font-medium">{msg}</p>
+            {bookedInfo && (
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  className="pill !py-1.5 !px-3 !text-xs !min-h-[34px]"
+                  onClick={() => {
+                    navigator.clipboard?.writeText(bookedInfo.id).then(() => {
+                      setCopiedId(true);
+                      setTimeout(() => setCopiedId(false), 2000);
+                    });
+                  }}
+                >
+                  {copiedId ? "✓ Copied ID" : "Copy Booking ID"}
+                </button>
+                <a
+                  className="pill !py-1.5 !px-3 !text-xs !min-h-[34px]"
+                  href={bookedInfo.waUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  Send via WhatsApp
+                </a>
+                <a
+                  className="pill !py-1.5 !px-3 !text-xs !min-h-[34px]"
+                  href={bookedInfo.smsUrl}
+                >
+                  Save via SMS
+                </a>
+                <Link
+                  href={`/status?id=${bookedInfo.id}`}
+                  className="pill !py-1.5 !px-3 !text-xs !min-h-[34px]"
+                >
+                  Check / Reschedule / Cancel
+                </Link>
+              </div>
+            )}
+          </div>
         )}
       </form>
     </section>
@@ -638,7 +720,9 @@ function Ask({ user }: { user: User | null }) {
         question: q.question,
         uid: user?.uid,
       });
-      setM(`Sent (ID ${qid}). Dr. Prachi's reply will appear below in My Appointments & Doctor Messages.`);
+      setM(
+        `Sent (ID ${qid}). Check replies anytime on the Status page with your ID and phone number.`
+      );
       setQ({ name: "", phone: "", question: "" });
     } catch (err: any) {
       setM(
@@ -699,14 +783,128 @@ function Ask({ user }: { user: User | null }) {
           </a>
         </div>
         {m && (
-          <p
+          <div
             role="status"
-            className="text-sm rounded-xl bg-sage/50 px-3.5 py-2"
+            className="text-sm rounded-xl bg-sage/50 px-3.5 py-2.5 flex items-center justify-between gap-2 flex-wrap"
           >
-            {m}
-          </p>
+            <span>{m}</span>
+            <Link href="/status" className="underline text-xs font-medium">
+              Check Status →
+            </Link>
+          </div>
         )}
       </form>
+    </section>
+  );
+}
+
+const CLINIC_HIGHLIGHTS = [
+  {
+    title: "Gentle, transparent care",
+    quote:
+      "Clear explanation of treatment options and indicative fees before any procedure begins.",
+  },
+  {
+    title: "Open all 7 days",
+    quote:
+      "Convenient 10:00 AM – 7:00 PM clinic hours every day including Sundays for working families and students.",
+  },
+  {
+    title: "Modern dental care in Raha",
+    quote:
+      "Fellowship-trained in implantology and wisdom tooth impaction, plus endodontic and preventive dentistry.",
+  },
+];
+
+function VisitAndReviews() {
+  const mapQuery =
+    "Raha+New+Chariali+Assam+Gramin+Vikas+Bank+Raha+Nagaon+Assam+782103";
+  return (
+    <section className="space-y-8">
+      {/* Visit the Clinic + Google Maps Embed */}
+      <div className="space-y-4">
+        <h2 className="font-display text-3xl font-semibold">Visit the clinic</h2>
+        <div className="card overflow-hidden grid md:grid-cols-[1.2fr_1fr]">
+          <div className="min-h-[260px] bg-sage/20">
+            <iframe
+              title="Khetan Dental Care on Google Maps"
+              src={`https://maps.google.com/maps?q=${mapQuery}&t=&z=15&ie=UTF8&iwloc=&output=embed`}
+              className="w-full h-full min-h-[260px] border-0"
+              loading="lazy"
+              referrerPolicy="no-referrer-when-downgrade"
+            />
+          </div>
+          <div className="p-5 sm:p-6 flex flex-col justify-between gap-4 text-sm">
+            <div className="space-y-2">
+              <p className="text-brass uppercase tracking-widest text-xs font-medium">
+                Khetan Dental Care
+              </p>
+              <p className="font-medium leading-relaxed">
+                Raha New Chariali, near Assam Gramin Vikas Bank, Raha, Nagaon, Assam 782103
+              </p>
+              <p className="opacity-80">
+                <b>Timings:</b> Open all days · 10:00 AM – 7:00 PM
+              </p>
+              <p className="opacity-80">
+                <b>Phone:</b>{" "}
+                <a href="tel:+919101616156" className="underline">
+                  +91 91016 16156
+                </a>
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <a
+                href={`https://maps.google.com/?q=${mapQuery}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="cta !py-2 !px-4 !text-xs"
+              >
+                Open in Google Maps
+              </a>
+              <a
+                href={`https://wa.me/${WA}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="pill !py-1.5 !px-4 !text-xs"
+              >
+                WhatsApp Clinic
+              </a>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Patient Care & Google Reviews */}
+      <div className="space-y-4">
+        <div className="flex items-end justify-between gap-3 flex-wrap">
+          <div>
+            <h2 className="font-display text-3xl font-semibold">
+              Patient reviews &amp; care
+            </h2>
+            <p className="text-sm opacity-75 mt-1">
+              What patients value at Khetan Dental Care — read or share your experience on Google Maps.
+            </p>
+          </div>
+          <a
+            href={`https://maps.google.com/?q=${mapQuery}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="pill !py-1.5 !px-4 !text-xs"
+          >
+            Read &amp; Leave a Google Review ↗
+          </a>
+        </div>
+        <div className="grid sm:grid-cols-3 gap-3.5">
+          {CLINIC_HIGHLIGHTS.map((item) => (
+            <div key={item.title} className="card p-4 space-y-1.5">
+              <p className="font-display text-xl font-semibold text-brass-dark">
+                {item.title}
+              </p>
+              <p className="text-sm opacity-80 leading-relaxed">{item.quote}</p>
+            </div>
+          ))}
+        </div>
+      </div>
     </section>
   );
 }

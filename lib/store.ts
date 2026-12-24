@@ -679,3 +679,139 @@ export async function updateQuery(id: string, patch: Record<string, any>) {
     readLocal("queries").map((x) => (x.id === id ? { ...x, ...patch } : x))
   );
 }
+
+/** Cancel a patient appointment after verifying Booking ID + 10-digit phone number. */
+export async function cancelPatientAppointment(id: string, phone: string): Promise<void> {
+  const phoneCheck = validateIndianPhone(phone);
+  if (phoneCheck.status !== "valid") throw new Error("invalid_phone");
+  const cleanId = id.trim();
+
+  if (IS_FIREBASE_CONFIGURED) {
+    const aref = doc(db, "appointments", cleanId);
+    await withTimeout(
+      runTransaction(db, async (tx) => {
+        const snap = await tx.get(aref);
+        if (!snap.exists()) throw new Error("not_found");
+        const apt = snap.data() as Row;
+        if (apt.phone !== phoneCheck.normalized) throw new Error("phone_mismatch");
+        if (apt.status === "Completed" || apt.status === "Cancelled") {
+          throw new Error("cannot_cancel");
+        }
+        if (apt.slotId) {
+          const sref = doc(db, "slots", apt.slotId);
+          const ssnap = await tx.get(sref);
+          if (ssnap.exists()) {
+            const sdata = ssnap.data() as Slot;
+            if (typeof sdata.booked === "number" && sdata.booked > 0) {
+              tx.update(sref, { booked: sdata.booked - 1 });
+            }
+          }
+        }
+        tx.update(aref, { status: "Cancelled" });
+      }),
+      "Cancelling appointment"
+    );
+    return;
+  }
+
+  const appts = readLocal("appointments");
+  const apt = appts.find((x) => x.id === cleanId);
+  if (!apt) throw new Error("not_found");
+  if (apt.phone !== phoneCheck.normalized) throw new Error("phone_mismatch");
+  if (apt.status === "Completed" || apt.status === "Cancelled") throw new Error("cannot_cancel");
+
+  if (apt.slotId) {
+    writeLocal(
+      "slots",
+      readLocal("slots").map((s) =>
+        s.id === apt.slotId && s.booked > 0 ? { ...s, booked: s.booked - 1 } : s
+      )
+    );
+  }
+  writeLocal(
+    "appointments",
+    appts.map((x) => (x.id === cleanId ? { ...x, status: "Cancelled" } : x))
+  );
+}
+
+/** Reschedule a patient appointment to a new open slot after verifying Booking ID + phone. */
+export async function reschedulePatientAppointment(
+  id: string,
+  phone: string,
+  newDate: string,
+  newSlot: Slot
+): Promise<void> {
+  const phoneCheck = validateIndianPhone(phone);
+  if (phoneCheck.status !== "valid") throw new Error("invalid_phone");
+  const cleanId = id.trim();
+
+  if (IS_FIREBASE_CONFIGURED) {
+    const aref = doc(db, "appointments", cleanId);
+    const newSref = doc(db, "slots", newSlot.id);
+    await withTimeout(
+      runTransaction(db, async (tx) => {
+        const snap = await tx.get(aref);
+        if (!snap.exists()) throw new Error("not_found");
+        const apt = snap.data() as Row;
+        if (apt.phone !== phoneCheck.normalized) throw new Error("phone_mismatch");
+        if (apt.status === "Completed" || apt.status === "Cancelled") {
+          throw new Error("cannot_reschedule");
+        }
+        const newSnap = await tx.get(newSref);
+        const newData = newSnap.data() as Slot | undefined;
+        if (!newData || !newData.open || newData.booked >= newData.capacity) {
+          throw new Error("full");
+        }
+        if (apt.slotId && apt.slotId !== newSlot.id) {
+          const oldSref = doc(db, "slots", apt.slotId);
+          const oldSnap = await tx.get(oldSref);
+          if (oldSnap.exists()) {
+            const oldData = oldSnap.data() as Slot;
+            if (typeof oldData.booked === "number" && oldData.booked > 0) {
+              tx.update(oldSref, { booked: oldData.booked - 1 });
+            }
+          }
+          tx.update(newSref, { booked: newData.booked + 1 });
+        }
+        tx.update(aref, {
+          date: newDate,
+          time: newSlot.time,
+          slotId: newSlot.id,
+          status: "Pending",
+        });
+      }),
+      "Rescheduling appointment"
+    );
+    return;
+  }
+
+  const appts = readLocal("appointments");
+  const apt = appts.find((x) => x.id === cleanId);
+  if (!apt) throw new Error("not_found");
+  if (apt.phone !== phoneCheck.normalized) throw new Error("phone_mismatch");
+
+  const slots = readLocal("slots") as Slot[];
+  const target = slots.find((s) => s.id === newSlot.id);
+  if (!target || !target.open || target.booked >= target.capacity) throw new Error("full");
+
+  writeLocal(
+    "slots",
+    slots.map((s) => {
+      if (s.id === apt.slotId && apt.slotId !== newSlot.id && s.booked > 0) {
+        return { ...s, booked: s.booked - 1 };
+      }
+      if (s.id === newSlot.id && apt.slotId !== newSlot.id) {
+        return { ...s, booked: s.booked + 1 };
+      }
+      return s;
+    })
+  );
+  writeLocal(
+    "appointments",
+    appts.map((x) =>
+      x.id === cleanId
+        ? { ...x, date: newDate, time: newSlot.time, slotId: newSlot.id, status: "Pending" }
+        : x
+    )
+  );
+}

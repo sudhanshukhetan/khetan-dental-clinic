@@ -105,6 +105,7 @@ export default function XrayAnalyzer({
   const [invert, setInvert] = useState(false);
   const [showMarkers, setShowMarkers] = useState(true);
   const [selectedIdx, setSelectedIdx] = useState<number | null>(null);
+  const [consent, setConsent] = useState(false);
 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -133,6 +134,10 @@ export default function XrayAnalyzer({
   async function runAnalysis(customFollowUp?: string) {
     if (!imageUrl) {
       setError("Please upload an X-ray photo first.");
+      return;
+    }
+    if (!consent) {
+      setError("Please tick the consent box confirming your X-ray will be sent to Groq AI.");
       return;
     }
     setError("");
@@ -233,7 +238,7 @@ export default function XrayAnalyzer({
     <div className="space-y-4 w-full min-w-0">
       {/* Top Safety Notice */}
       <div className="rounded-2xl border border-amber-300/60 bg-amber-50/90 px-4 py-3 text-xs text-amber-950 leading-relaxed">
-        <b>Educational screening aid only — not a diagnosis.</b> Uploaded images are analyzed on-demand and are <b>not</b> permanently stored. This tool only describes what appears visible and cannot rule out dental problems — always confirm findings in person with Dr. Prachi Khetan.
+        <b>External AI notice &amp; disclaimer:</b> Uploaded X-ray photos are sent to an external AI service (<b>Groq</b>) for automated educational screening and are <b>not</b> permanently stored by this clinic website. This is <b>not</b> a medical or dental diagnosis and cannot rule out dental problems — always confirm findings in person with Dr. Prachi Khetan.
       </div>
 
       <div
@@ -468,10 +473,22 @@ export default function XrayAnalyzer({
             </p>
           )}
 
+          <label className="flex gap-2 items-start text-xs cursor-pointer">
+            <input
+              type="checkbox"
+              className="mt-0.5 accent-[#B68D40]"
+              checked={consent}
+              onChange={(e) => setConsent(e.target.checked)}
+            />
+            <span className="leading-relaxed opacity-85">
+              I understand that my uploaded X-ray photo will be sent to an external AI provider (<b>Groq</b>) for educational screening and is not a clinical diagnosis.
+            </span>
+          </label>
+
           <button
             type="button"
             className="cta w-full"
-            disabled={!imageUrl || busy}
+            disabled={!imageUrl || !consent || busy}
             onClick={() => runAnalysis()}
           >
             {busy ? "Analyzing X-ray with Groq AI…" : "Analyze X-Ray with Groq AI"}
@@ -742,7 +759,7 @@ export default function XrayAnalyzer({
 
               {/* Repeated Disclaimer Below Results */}
               <div className="rounded-xl border border-amber-300/60 bg-amber-50/75 px-3.5 py-2.5 text-xs text-amber-950 leading-relaxed break-words">
-                <b>Important Disclaimer:</b> {result.disclaimer}
+                <b>Important Disclaimer:</b> {result.disclaimer} (Processed via external Groq AI; not stored by this website.)
               </div>
             </>
           )}
