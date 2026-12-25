@@ -39,7 +39,8 @@ export default function Teeth() {
       </header>
       <JawViewer />
       <p className="text-center text-xs opacity-70 mt-6">
-        Educational model only — not a diagnosis. Questions about a tooth?{" "}
+        Anatomical 3D model: BodyParts3D, © The Database Center for Life
+        Science, licensed under CC BY 4.0. Educational model only — not a diagnosis. Questions about a tooth?{" "}
         <Link href="/#ask" className="underline">Ask the Doctor</Link> or{" "}
         <Link href="/#book" className="underline">book a check-up</Link>.
       </p>

@@ -1,8 +1,9 @@
 "use client";
 
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import { ContactShadows, Environment, Html, Lightformer, OrbitControls, useGLTF } from "@react-three/drei";
+import { ContactShadows, Environment, Html, Lightformer, OrbitControls } from "@react-three/drei";
 import * as THREE from "three";
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import React, { Component, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { TYPE, ISS, uni } from "@/lib/teethData";
 import AnatomyCutaway from "@/components/AnatomyCutaway";
@@ -713,6 +714,61 @@ function SculptedGum({
 }
 
 /* ---------- Optional Custom GLB Model Support ---------- */
+// The jaw model ships as base64 text (public/models/jaw.glb.b64) so it can
+// live in the repo as a plain-text file; decode it back to the exact GLB
+// bytes in the browser and hand them to GLTFLoader.parse. A direct .glb
+// URL (NEXT_PUBLIC_JAW_MODEL override) is parsed as-is.
+type JawSceneEntry = {
+  promise: Promise<THREE.Group>;
+  scene?: THREE.Group;
+  error?: unknown;
+};
+const jawSceneCache = new Map<string, JawSceneEntry>();
+
+function decodeBase64(text: string): ArrayBuffer {
+  const b64 = text.replace(/\s+/g, "");
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return bytes.buffer;
+}
+
+function loadJawScene(url: string): Promise<THREE.Group> {
+  let entry = jawSceneCache.get(url);
+  if (entry) return entry.promise;
+  entry = {
+    promise: (async () => {
+      const res = await fetch(url);
+      if (!res.ok) throw new Error(`jaw model fetch failed: ${res.status}`);
+      const buf = url.endsWith(".b64")
+        ? decodeBase64(await res.text())
+        : await res.arrayBuffer();
+      const gltf = await new Promise<any>((resolve, reject) =>
+        new GLTFLoader().parse(buf, "", resolve, reject)
+      );
+      return gltf.scene as THREE.Group;
+    })(),
+  };
+  jawSceneCache.set(url, entry);
+  entry.promise.then(
+    (scene) => {
+      entry!.scene = scene;
+    },
+    (error) => {
+      entry!.error = error;
+    }
+  );
+  return entry.promise;
+}
+
+/** Suspense hook: throws the load promise until the scene is parsed. */
+function useJawScene(url: string): THREE.Group {
+  const entry = jawSceneCache.get(url);
+  if (entry?.scene) return entry.scene;
+  if (entry?.error) throw entry.error;
+  throw loadJawScene(url);
+}
+
 const fdiOf = (o: THREE.Object3D | null): number | null => {
   for (; o; o = o.parent) {
     const m = o.name.match(/(?:^|[^0-9])([1-4][1-8])(?:[^0-9]|$)/);
@@ -726,41 +782,66 @@ function ModelJaw({
   sel,
   issue,
   xray = false,
+  archView = "full",
+  jawOpenDeg = 0,
+  positionsRef,
   onPick,
 }: {
   url: string;
   sel: number | null;
   issue: string | null;
   xray?: boolean;
+  archView?: "full" | "upper" | "lower";
+  jawOpenDeg?: number;
+  positionsRef?: React.MutableRefObject<Record<number, THREE.Vector3>>;
   onPick: (f: number) => void;
 }) {
-  const { scene } = useGLTF(url);
-  const { wrap, teeth } = useMemo(() => {
+  const scene = useJawScene(url);
+  const { wrap, teeth, gums, arches } = useMemo(() => {
     const c = scene.clone(true);
+    const teeth: Record<number, { meshes: any[]; box: THREE.Box3; centre: THREE.Vector3 }> = {};
+    const gums: any[] = [];
+    const arches: Record<string, THREE.Object3D | null> = { upper: null, lower: null };
     c.traverse((o: any) => {
+      if (o.name === "upperArch") arches.upper = o;
+      if (o.name === "lowerArch") arches.lower = o;
       if (o.isMesh) {
         o.material = o.material.clone();
-        o.userData.c0 = o.material.color?.clone();
+        o.castShadow = true;
+        o.receiveShadow = true;
+        const f = fdiOf(o);
+        if (f) (teeth[f] ??= { meshes: [], box: new THREE.Box3(), centre: new THREE.Vector3() }).meshes.push(o);
+        else if (/^gum/i.test(o.name)) gums.push(o);
       }
     });
+    // Model units are millimetres with y=0 at the bite plane. Scale the
+    // arch width to ~7.2 scene units and centre x/z on the origin.
     const box = new THREE.Box3().setFromObject(c);
     const size = box.getSize(new THREE.Vector3());
     const ctr = box.getCenter(new THREE.Vector3());
-    c.position.sub(ctr);
     const wrap = new THREE.Group();
-    wrap.add(c);
-    wrap.scale.setScalar(11 / Math.max(size.x, size.y, size.z));
+    const inner = new THREE.Group();
+    inner.position.set(-ctr.x, 0, -ctr.z);
+    inner.add(c);
+    wrap.add(inner);
+    wrap.scale.setScalar(7.2 / Math.max(size.x, 1e-6));
     wrap.updateMatrixWorld(true);
-    const teeth: Record<number, { meshes: any[]; box: THREE.Box3 }> = {};
-    c.traverse((o: any) => {
-      if (o.isMesh) {
-        const f = fdiOf(o);
-        if (f) (teeth[f] ??= { meshes: [], box: new THREE.Box3() }).meshes.push(o);
-      }
+    Object.entries(teeth).forEach(([f, t]) => {
+      t.meshes.forEach((m) => t.box.expandByObject(m));
+      t.box.getCenter(t.centre);
+      if (positionsRef) positionsRef.current[+f] = t.centre.clone();
     });
-    Object.values(teeth).forEach((t) => t.meshes.forEach((m) => t.box.expandByObject(m)));
-    return { wrap, teeth };
-  }, [scene]);
+    return { wrap, teeth, gums, arches };
+  }, [scene, positionsRef]);
+
+  // Arch isolation + jaw-open hinge (lowerArch node sits on the TMJ pivot).
+  useEffect(() => {
+    if (arches.upper) arches.upper.visible = archView !== "lower";
+    if (arches.lower) {
+      arches.lower.visible = archView !== "upper";
+      arches.lower.rotation.x = (jawOpenDeg * Math.PI) / 180;
+    }
+  }, [arches, archView, jawOpenDeg]);
 
   useEffect(() => {
     Object.entries(teeth).forEach(([f, t]) =>
@@ -769,29 +850,50 @@ function ModelJaw({
         const fx = s && issue ? MOD[issue] ?? {} : {};
         m.material.emissive?.set(s ? "#B68D40" : "#000000");
         if (m.material.emissiveIntensity !== undefined)
-          m.material.emissiveIntensity = s ? 0.35 : 0;
-        if (m.userData.c0) m.material.color.copy(m.userData.c0);
-        const op = xray && !s ? Math.min(fx.opacity ?? 1, 0.32) : fx.opacity ?? 1;
+          m.material.emissiveIntensity = s ? 0.38 : 0;
+        if (m.material.color) {
+          if (s && issue === "disc") m.material.color.set("#D8C49A");
+          else if (s && issue === "trauma") m.material.color.set("#B9AFA4");
+          else m.material.color.set("#FFFFFF");
+        }
+        const op = xray && !s ? Math.min(fx.opacity ?? 1, 0.38) : fx.opacity ?? 1;
         m.material.transparent = op < 1;
         m.material.opacity = op;
+        m.material.depthWrite = op >= 0.99;
         m.material.needsUpdate = true;
       })
     );
-  }, [sel, issue, teeth, xray]);
+    gums.forEach((m) => {
+      m.material.transparent = xray;
+      m.material.opacity = xray ? 0.13 : 1;
+      m.material.depthWrite = !xray;
+      m.renderOrder = xray ? 3 : 0;
+      m.material.needsUpdate = true;
+    });
+  }, [sel, issue, teeth, gums, xray]);
 
   const t = sel ? teeth[sel] : null;
   let ov = null;
-  if (t && issue && issue !== "wear") {
+  if (t && sel) {
     const s = t.box.getSize(new THREE.Vector3());
-    const c = t.box.getCenter(new THREE.Vector3());
-    const up = sel! < 30;
-    const d: ToothDim = { w: s.x * 0.8, d: s.z * 0.8, h: s.y * 0.5, rl: s.y * 0.5 };
+    const c = t.centre;
+    const up = sel < 30;
+    const d: ToothDim = { w: s.x * 0.85, d: s.z * 0.85, h: s.y * 0.42, rl: s.y * 0.58 };
+    // FxMesh/pulp are built crown-up from the neck; flip for upper teeth.
+    const neckY = c.y + (up ? s.y * 0.08 : -s.y * 0.08);
     ov = (
-      <group
-        position={[c.x, c.y - (up ? -1 : 1) * s.y * 0.15, c.z]}
-        rotation={[0, 0, up ? Math.PI : 0]}
-      >
-        <FxMesh k={issue} d={d} toothType={sel! % 10} up={up} />
+      <group position={[c.x, neckY, c.z]} rotation={[0, 0, up ? Math.PI : 0]}>
+        {issue && issue !== "wear" && (
+          <FxMesh k={issue} d={d} toothType={sel % 10} up={up} />
+        )}
+        {xray && issue !== "pulp" && (
+          <InternalHealthyPulp k={sel % 10} up={up} d={d} />
+        )}
+        {/* selection ring around the crown */}
+        <mesh position={[0, d.h * 0.45, 0]} rotation={[Math.PI / 2, 0, 0]} renderOrder={5}>
+          <torusGeometry args={[Math.max(s.x, s.z) * 0.58, 0.022, 10, 48]} />
+          <meshStandardMaterial color="#C98F22" emissive="#9A6A10" emissiveIntensity={0.5} roughness={0.35} transparent opacity={0.92} depthTest={false} />
+        </mesh>
       </group>
     );
   }
@@ -801,7 +903,15 @@ function ModelJaw({
         object={wrap}
         onClick={(e: any) => {
           e.stopPropagation();
-          const f = fdiOf(e.object);
+          let f = fdiOf(e.object);
+          if (!f) {
+            // Gum click: pick the nearest tooth centre.
+            let bd = Infinity;
+            Object.entries(teeth).forEach(([k, tt]) => {
+              const dd = tt.centre.distanceToSquared(e.point);
+              if (dd < bd) { bd = dd; f = +k; }
+            });
+          }
           if (f) onPick(f);
         }}
         onPointerOver={() => (document.body.style.cursor = "pointer")}
@@ -809,6 +919,81 @@ function ModelJaw({
       />
       {ov}
     </>
+  );
+}
+
+/* Inspect view using the real anatomical tooth mesh from the jaw model. */
+function ModelTooth({
+  url,
+  f,
+  issue,
+  xray,
+}: {
+  url: string;
+  f: number;
+  issue: string | null;
+  xray: boolean;
+}) {
+  const scene = useJawScene(url);
+  const up = f < 30;
+  const { mesh, size } = useMemo(() => {
+    let found: any = null;
+    scene.traverse((o: any) => {
+      if (o.isMesh && fdiOf(o) === f) found = o;
+    });
+    if (!found) return { mesh: null, size: new THREE.Vector3(1, 2, 1) };
+    const geo = found.geometry.clone();
+    geo.computeBoundingBox();
+    const bb = geo.boundingBox!;
+    const size = bb.getSize(new THREE.Vector3());
+    const ctr = bb.getCenter(new THREE.Vector3());
+    geo.translate(-ctr.x, -ctr.y, -ctr.z);
+    const mat = found.material.clone();
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    return { mesh, size };
+  }, [scene, f]);
+
+  useEffect(() => {
+    if (!mesh) return;
+    const m: any = mesh.material;
+    const fx: Fx = issue ? MOD[issue] ?? {} : {};
+    const op = xray ? Math.min(fx.opacity ?? 1, 0.2) : fx.opacity ?? 1;
+    m.transparent = op < 1;
+    m.opacity = op;
+    m.depthWrite = op >= 0.99;
+    if (m.color) {
+      if (issue === "disc") m.color.set("#D8C49A");
+      else if (issue === "trauma") m.color.set("#B9AFA4");
+      else if (xray) m.color.set("#C7D6DE");
+      else m.color.set("#FFFFFF");
+    }
+    m.needsUpdate = true;
+  }, [mesh, issue, xray]);
+
+  if (!mesh) return null;
+  const scale = 6.4 / Math.max(size.y, 1e-6);
+  const d: ToothDim = {
+    w: size.x * scale * 0.85,
+    d: size.z * scale * 0.85,
+    h: size.y * scale * 0.42,
+    rl: size.y * scale * 0.58,
+  };
+  const neckY = (up ? 1 : -1) * size.y * scale * 0.08;
+  return (
+    <group>
+      <primitive object={mesh} scale={scale} />
+      <group position={[0, neckY, 0]} rotation={[0, 0, up ? Math.PI : 0]}>
+        {issue && issue !== "wear" && (
+          <FxMesh k={issue} d={d} toothType={f % 10} up={up} />
+        )}
+        {issue === "wear" && <WearPatch d={d} k={f % 10} />}
+        {xray && issue !== "pulp" && (
+          <InternalHealthyPulp k={f % 10} up={up} d={d} />
+        )}
+      </group>
+    </group>
   );
 }
 
@@ -895,6 +1080,7 @@ function Scene({
   archView = "full",
   autoRotate = false,
   explode = 0,
+  positionsRef,
 }: {
   mode: "jaw" | "inspect";
   inspectStyle: "cutaway" | "whole" | "xray";
@@ -912,6 +1098,7 @@ function Scene({
   archView?: "full" | "upper" | "lower";
   autoRotate?: boolean;
   explode?: number;
+  positionsRef?: React.MutableRefObject<Record<number, THREE.Vector3>>;
 }) {
   const effectiveXray = xray || (!!issue && DEEP_ISSUES.has(issue));
   const jawRad = (jawOpenDeg * Math.PI) / 180;
@@ -984,6 +1171,15 @@ function Scene({
               showLabels={showLabels}
               explode={explode}
             />
+          ) : model ? (
+            <Suspense fallback={<LoadingMesh />}>
+              <ModelTooth
+                url={model}
+                f={sel}
+                issue={issue}
+                xray={inspectStyle === "xray" || effectiveXray}
+              />
+            </Suspense>
           ) : (
             <AnatomicalTooth
               f={sel}
@@ -995,7 +1191,16 @@ function Scene({
           )
         ) : model ? (
           <Suspense fallback={<LoadingMesh />}>
-            <ModelJaw url={model} sel={sel} issue={issue} xray={effectiveXray} onPick={onPick} />
+            <ModelJaw
+              url={model}
+              sel={sel}
+              issue={issue}
+              xray={effectiveXray}
+              archView={archView}
+              jawOpenDeg={jawOpenDeg}
+              positionsRef={positionsRef}
+              onPick={onPick}
+            />
           </Suspense>
         ) : (
           <>
@@ -1169,6 +1374,7 @@ export default function JawViewer() {
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [fsNote, setFsNote] = useState<string | null>(null);
   const controlsRef = useRef<any>(null);
+  const modelPositionsRef = useRef<Record<number, THREE.Vector3>>({});
   const canvasWrapRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -1226,16 +1432,16 @@ export default function JawViewer() {
   };
 
   useEffect(() => {
-    const u = process.env.NEXT_PUBLIC_JAW_MODEL ?? "/models/jaw.glb";
-    fetch(u, { method: "HEAD" })
-      .then((r) => {
-        if (r.ok) setModel(u);
-      })
+    const u = process.env.NEXT_PUBLIC_JAW_MODEL ?? "/models/jaw.glb.b64";
+    // Preload + parse; only switch from the procedural jaw once the real
+    // model is ready, so any failure keeps the procedural fallback.
+    loadJawScene(u)
+      .then(() => setModel(u))
       .catch(() => {});
   }, []);
 
   const focusToothInJaw = (f: number) => {
-    const tooth = toothWorldPos(f);
+    const tooth = (model && modelPositionsRef.current[f]) || toothWorldPos(f);
     // Frame tooth + neighbours + gum: aim part-way toward the arch centre
     // and stay farther back so the model is never cropped.
     const target = tooth.clone().lerp(new THREE.Vector3(0, tooth.y * 0.55, 0.1), 0.22);
@@ -1255,9 +1461,13 @@ export default function JawViewer() {
         target: new THREE.Vector3(0, -0.1, 0),
       });
     } else {
-      // Reset always restores the full arch from the front.
+      // Reset always restores the full arch from the front and clears
+      // X-Ray Gums, the selection highlight and any condition effect.
       setArchView("full");
       setAutoRotate(false);
+      setXray(false);
+      setSel(null);
+      setIssue(null);
       setCameraGoal({
         pos: new THREE.Vector3(0, 1.8, 12.6),
         target: new THREE.Vector3(0, 0, 0.1),
@@ -1486,6 +1696,7 @@ export default function JawViewer() {
                 archView={archView}
                 autoRotate={autoRotate}
                 explode={explode}
+                positionsRef={modelPositionsRef}
               />
             </Canvas>
           </CanvasErrorBoundary>
@@ -1574,7 +1785,7 @@ export default function JawViewer() {
               </option>
             ))}
           </select>
-          {mode === "jaw" && !model && archView !== "upper" && (
+          {mode === "jaw" && archView !== "upper" && (
             <label className="flex items-center gap-2 rounded-full border border-line bg-white px-3 py-1.5 text-xs">
               <span className="opacity-75 whitespace-nowrap">Open jaw ({jawOpenDeg}°)</span>
               <input
@@ -1597,12 +1808,15 @@ export default function JawViewer() {
                 <button
                   key={p.label}
                   className="rounded-full border border-line bg-white px-2.5 py-1 text-[11px] hover:border-brass transition"
-                  onClick={() =>
+                  onClick={() => {
+                    if (p.label === "Upper teeth") setArchView("upper");
+                    else if (p.label === "Lower teeth") setArchView("lower");
+                    else if (p.label === "Front") setArchView("full");
                     setCameraGoal({
                       pos: new THREE.Vector3(...p.pos),
                       target: new THREE.Vector3(...(p.target ?? [0, 0, 0])),
-                    })
-                  }
+                    });
+                  }}
                 >
                   {p.label}
                 </button>
@@ -1628,7 +1842,7 @@ export default function JawViewer() {
           highlight it in the jaw, then switch to <b>Inspect Tooth</b> to examine its crown, roots, and disease
           effects up close.
           {model
-            ? " Using custom GLB model (jaw-open slider unavailable; arch buttons move the camera only)."
+            ? " Anatomical model: BodyParts3D, © The Database Center for Life Science, licensed under CC BY 4.0."
             : ""}
         </p>
         {fsNote && (
