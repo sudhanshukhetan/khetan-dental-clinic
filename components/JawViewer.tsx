@@ -30,73 +30,84 @@ type Fx = {
   abraded?: boolean;
 };
 
-const A = 4.75,
-  B = 4.45,
-  LOWER = 0.935;
+// Anatomical arch form: narrow and deep (width:depth like a real dental
+// arch), not a wide shallow ellipse. Upper arch slightly larger than
+// lower; lower anteriors are much narrower than upper ones, and the
+// layout spacing uses each tooth's effective width so proximal contacts
+// are tight with no piano-key gaps.
 const UPPER_ORDER = [18, 17, 16, 15, 14, 13, 12, 11, 21, 22, 23, 24, 25, 26, 27, 28];
 const LOWER_ORDER = [48, 47, 46, 45, 44, 43, 42, 41, 31, 32, 33, 34, 35, 36, 37, 38];
 const ALL_TEETH = [...UPPER_ORDER, ...LOWER_ORDER];
 
+const widthScale = (f: number) =>
+  f >= 30 ? [0.78, 0.86, 0.92, 0.96, 0.96, 0.99, 0.99, 0.96][(f % 10) - 1] : 1;
+const depthScale = (f: number) => (f >= 30 ? 0.95 : 1);
+const effW = (f: number) => TOOTH_DIM[f % 10].w * widthScale(f);
+const effD = (f: number) => TOOTH_DIM[f % 10].d * depthScale(f);
+
 const LAYOUT: Record<number, { x: number; z: number; ry: number }> = (() => {
-  const N = 500;
-  const pts: { th: number; s: number }[] = [];
-  let s = 0,
-    px = 0,
-    pz = 0;
-  for (let i = 0; i <= N; i++) {
-    const th = -Math.PI / 2 + (Math.PI * i) / N;
-    const x = A * Math.sin(th);
-    const z = B * Math.cos(th);
-    if (i) s += Math.hypot(x - px, z - pz);
-    pts.push({ th, s });
-    px = x;
-    pz = z;
-  }
-  const mid = pts[N / 2].s;
-  const at = (sv: number) => {
-    let lo = 0,
-      hi = N;
-    while (hi - lo > 1) {
-      const m = (lo + hi) >> 1;
-      if (pts[m].s < sv) lo = m;
-      else hi = m;
-    }
-    const a = pts[lo],
-      b = pts[hi];
-    const t = Math.min(1, Math.max(0, (sv - a.s) / (b.s - a.s || 1)));
-    return a.th + (b.th - a.th) * t;
-  };
   const out: Record<number, { x: number; z: number; ry: number }> = {};
-  const side = (codes: number[], dir: number) => {
-    let off = 0;
-    codes.forEach((f) => {
-      const w = TOOTH_DIM[f % 10].w;
-      const th = at(mid + dir * (off + w / 2));
-      off += w + 0.014;
-      out[f] = {
-        x: A * Math.sin(th),
-        z: B * Math.cos(th) - 1.9,
-        ry: Math.atan2(B * Math.sin(th), A * Math.cos(th)),
-      };
+  const arch = (quadrants: [number, number], A: number, B: number, zOff: number) => {
+    const N = 800;
+    const pts: { th: number; s: number }[] = [];
+    let s = 0,
+      px = 0,
+      pz = 0;
+    for (let i = 0; i <= N; i++) {
+      const th = -Math.PI / 2 + (Math.PI * i) / N;
+      const x = A * Math.sin(th);
+      const z = B * Math.cos(th);
+      if (i) s += Math.hypot(x - px, z - pz);
+      pts.push({ th, s });
+      px = x;
+      pz = z;
+    }
+    const mid = pts[N / 2].s;
+    const at = (sv: number) => {
+      let lo = 0,
+        hi = N;
+      while (hi - lo > 1) {
+        const m = (lo + hi) >> 1;
+        if (pts[m].s < sv) lo = m;
+        else hi = m;
+      }
+      const a = pts[lo],
+        b = pts[hi];
+      const t = Math.min(1, Math.max(0, (sv - a.s) / (b.s - a.s || 1)));
+      return a.th + (b.th - a.th) * t;
+    };
+    quadrants.forEach((q, qi) => {
+      const dir = qi === 0 ? -1 : 1;
+      let off = 0;
+      [1, 2, 3, 4, 5, 6, 7, 8].forEach((n) => {
+        const f = q * 10 + n;
+        const w = effW(f);
+        const th = at(mid + dir * (off + w / 2));
+        // 0.99: proximal bulges just touch (contact area, no gap).
+        off += w * 0.99;
+        out[f] = {
+          x: A * Math.sin(th),
+          z: B * Math.cos(th) - zOff,
+          ry: Math.atan2(B * Math.sin(th), A * Math.cos(th)),
+        };
+      });
     });
   };
-  [1, 4].forEach((q) => side([1, 2, 3, 4, 5, 6, 7, 8].map((n) => q * 10 + n), -1));
-  [2, 3].forEach((q) => side([1, 2, 3, 4, 5, 6, 7, 8].map((n) => q * 10 + n), 1));
+  arch([1, 2], 3.25, 5.9, 3.3);
+  arch([4, 3], 3.05, 5.6, 3.15);
   return out;
 })();
 
-// Slight natural bite gap so crowns meet cleanly with subtle overjet feel
-// Curve of Spee feel: posterior teeth sit fractionally higher in the arch
-// plane than anteriors; applied to both teeth and gum so they stay seated.
-const gumY = (f: number) =>
-  (f < 30 ? 1 : -1) * (TOOTH_DIM[f % 10].h + 0.16 + Math.max(0, (f % 10) - 3) * 0.014);
+// Curve of Spee: occlusal plane dips at the premolars and rises to the
+// incisors/molars. tipY = distance of the crown tip from the bite plane.
+const TIP_Y = [0.15, 0.15, 0.12, 0.05, 0.03, 0.06, 0.1, 0.14];
+const gumY = (f: number) => (f < 30 ? 1 : -1) * (TOOTH_DIM[f % 10].h + TIP_Y[(f % 10) - 1]);
 
 const toothWorldPos = (f: number): THREE.Vector3 => {
-  const sc = f < 30 ? 1 : LOWER;
   const L = LAYOUT[f];
   const d = TOOTH_DIM[f % 10];
   const crownMidY = gumY(f) + (f < 30 ? -1 : 1) * (d.h * 0.45);
-  return new THREE.Vector3(L.x * sc, crownMidY, L.z * sc);
+  return new THREE.Vector3(L.x, crownMidY, L.z);
 };
 
 /* Issue -> physical modification on the tooth itself */
@@ -122,12 +133,12 @@ function toothVariation(f: number) {
     return x - Math.floor(x);
   };
   return {
-    tiltX: (rnd(1) - 0.5) * 0.03,
-    tiltZ: (rnd(2) - 0.5) * 0.034,
-    rotY: (rnd(3) - 0.5) * 0.045,
-    scale: 0.99 + rnd(4) * 0.02,
+    tiltX: (rnd(1) - 0.5) * 0.02,
+    tiltZ: (rnd(2) - 0.5) * 0.022,
+    rotY: (rnd(3) - 0.5) * 0.03,
+    scale: 0.995 + rnd(4) * 0.01,
     shade: 0.965 + rnd(5) * 0.035, // subtle ivory variation (multiplies map+vertex colour)
-    width: 0.97 + rnd(6) * 0.05,
+    width: 0.995 + rnd(6) * 0.01,
   };
 }
 
@@ -368,7 +379,6 @@ function AnatomicalTooth({
   const d = TOOTH_DIM[k];
   const up = f < 30;
   const L = LAYOUT[f];
-  const sc = up ? 1 : LOWER;
   const fx: Fx = sel && issue ? MOD[issue] ?? {} : {};
 
   const tex = useMemo(() => getDentalTextures(), []);
@@ -381,7 +391,7 @@ function AnatomicalTooth({
   const rootGeos = useMemo(() => getRootGeometries(k, up, d.rl, isolated), [k, up, d.rl, isolated]);
 
   const effectiveOpacity = xrayEnamel
-    ? Math.min(fx.opacity ?? 1, 0.34)
+    ? Math.min(fx.opacity ?? 1, isolated ? 0.16 : 0.3)
     : dimmed
       ? 0.55
       : fx.opacity ?? 1;
@@ -410,18 +420,32 @@ function AnatomicalTooth({
   const enamelTint = new THREE.Color(
     fx.stain || fx.dead ? "#FFFFFF" : "#FFFFFF"
   ).multiplyScalar(k === 3 ? variation.shade * 0.95 : variation.shade);
-  // Lower incisors are naturally much narrower than upper ones
-  const archWidth = isolated ? 1 : !up && k === 1 ? 0.84 : !up && k === 2 ? 0.9 : 1;
+  const archWidth = isolated ? 1 : widthScale(f);
+  const archDepth = isolated ? 1 : depthScale(f);
+  // Curve of Wilson / axial inclination: upper crowns tip buccally,
+  // lower crowns tip lingually; anteriors procline labially. Posterior
+  // crowns also tip slightly mesially.
+  const side = f % 20 < 10 ? -1 : 1; // patient right quadrants 1/4
+  const inclination = isolated
+    ? 0
+    : up
+      ? k <= 3
+        ? 0.09
+        : 0.055
+      : k <= 3
+        ? -0.04
+        : -0.075;
+  const mesialTilt = isolated ? 0 : side * (k >= 6 ? 0.035 : k >= 4 ? 0.02 : 0.008);
 
   const toothBody = (
     <group
       rotation={[
-        (fx.tiltX ?? 0) + (isolated ? 0 : variation.tiltX),
+        (fx.tiltX ?? 0) + inclination + (isolated ? 0 : variation.tiltX),
         (fx.rotY ?? 0) + (isolated ? 0 : variation.rotY),
-        isolated ? 0 : variation.tiltZ,
+        mesialTilt + (isolated ? 0 : variation.tiltZ),
       ]}
       position={[0, 0, fx.shiftZ ?? 0]}
-      scale={isolated ? 1 : [variation.scale * variation.width * archWidth, variation.scale, variation.scale]}
+      scale={isolated ? 1 : [variation.scale * variation.width * archWidth, variation.scale, variation.scale * archDepth]}
     >
       {/* Sculpted Anatomical Crown */}
       <mesh
@@ -440,7 +464,7 @@ function AnatomicalTooth({
         {...hoverHandlers}
       >
         <meshPhysicalMaterial
-          color={enamelTint}
+          color={xrayEnamel ? "#B9CBD6" : enamelTint}
           vertexColors={!fx.stain && !fx.dead}
           map={enamelMap ?? null}
           bumpMap={tex?.enamelBump ?? null}
@@ -470,7 +494,7 @@ function AnatomicalTooth({
           opacity={effectiveOpacity}
           depthWrite={!isTranslucent || effectiveOpacity > 0.7}
           emissive={sel && !isolated ? "#C98A1B" : hovered ? "#8A6A2F" : "#000000"}
-          emissiveIntensity={sel && !isolated ? 0.32 : hovered ? 0.14 : 0}
+          emissiveIntensity={sel && !isolated ? 0.2 : hovered ? 0.1 : 0}
         />
       </mesh>
 
@@ -501,14 +525,12 @@ function AnatomicalTooth({
             color="#FFFFFF"
             vertexColors
             map={tex?.dentinMap ?? null}
-            bumpMap={tex?.enamelBump ?? null}
-            bumpScale={0.008}
             roughness={0.6}
             clearcoat={0.15}
             clearcoatRoughness={0.5}
             envMapIntensity={0.7}
             transparent={xrayEnamel || issue === "missing"}
-            opacity={xrayEnamel ? 0.92 : issue === "missing" ? 0.1 : 1}
+            opacity={xrayEnamel ? (isolated ? 0.5 : 0.92) : issue === "missing" ? 0.1 : 1}
           />
         </mesh>
         ))}
@@ -516,18 +538,18 @@ function AnatomicalTooth({
       {/* Clear selection highlight: brass outline shell + gumline ring */}
       {sel && !isolated && (
         <>
-          <mesh geometry={crownGeo} scale={[1.09, 1.05, 1.09]} renderOrder={4}>
-            <meshBasicMaterial color="#D99A26" transparent opacity={0.28} side={THREE.BackSide} depthWrite={false} />
+          <mesh geometry={crownGeo} scale={[1.045, 1.03, 1.045]} renderOrder={4}>
+            <meshBasicMaterial color="#D99A26" transparent opacity={0.16} side={THREE.BackSide} depthWrite={false} />
           </mesh>
-          <mesh position={[0, d.h * 0.18, 0]} rotation={[Math.PI / 2, 0, 0]} scale={[1, d.d / d.w, 1]} renderOrder={5}>
-            <torusGeometry args={[d.w * 0.72, 0.055, 12, 56]} />
-            <meshStandardMaterial color="#D99A26" emissive="#B97A12" emissiveIntensity={0.9} roughness={0.3} depthTest={false} transparent opacity={0.95} />
+          <mesh position={[0, 0.1, 0]} rotation={[Math.PI / 2, 0, 0]} scale={[archWidth, (d.d * archDepth) / (d.w * archWidth), 1]} renderOrder={5}>
+            <torusGeometry args={[d.w * 0.56, 0.018, 10, 56]} />
+            <meshStandardMaterial color="#C98F22" emissive="#9A6A10" emissiveIntensity={0.45} roughness={0.35} transparent opacity={0.9} />
           </mesh>
         </>
       )}
 
       {/* Healthy internal faint pulp preview when Inspect X-Ray is on with no active issue */}
-      {isolated && xrayEnamel && !issue && (
+      {isolated && xrayEnamel && issue !== "pulp" && (
         <InternalHealthyPulp k={k} up={up} d={d} />
       )}
 
@@ -539,13 +561,18 @@ function AnatomicalTooth({
   );
 
   if (isolated) {
-    // Centered upright close-up: scale per type so crown+root fills the
-    // frame (~5.3 units tall) instead of floating small in the middle.
+    // Fill ~70% of frame height (view height at reset distance 13.8,
+    // fov 38, is ~9.5 units) and keep anatomical orientation: upper
+    // teeth crown-down/root-up as in the jaw, lower teeth crown-up.
     const totalH = d.h + d.rl * 0.62;
-    const isoScale = 5.3 / totalH;
-    const offsetY = (d.rl * 0.31 - d.h * 0.5);
+    const isoScale = 6.6 / totalH;
+    const centreY = (d.h - d.rl * 0.62) / 2; // midpoint crown tip..apex
     return (
-      <group scale={isoScale} position={[0, offsetY * isoScale, 0]}>
+      <group
+        scale={isoScale}
+        position={[0, (up ? centreY : -centreY) * isoScale, 0]}
+        rotation={[0, 0, up ? Math.PI : 0]}
+      >
         {toothBody}
       </group>
     );
@@ -553,7 +580,7 @@ function AnatomicalTooth({
 
   return (
     <group
-      position={[L.x * sc, gumY(f), L.z * sc]}
+      position={[L.x, gumY(f), L.z]}
       rotation={[0, L.ry, 0]}
     >
       <group rotation={[0, 0, up ? Math.PI : 0]}>{toothBody}</group>
@@ -602,26 +629,20 @@ function SculptedGum({
   xray: boolean;
   onPick: (f: number) => void;
 }) {
-  const sc = up ? 1 : LOWER;
-  const dir = up ? 1 : -1;
   const tex = useMemo(() => getDentalTextures(), []);
 
   const { geo, palateGeo } = useMemo(() => {
-    const p = order.map(
-      (f) => new THREE.Vector3(LAYOUT[f].x * sc, gumY(f) + dir * 0.5, LAYOUT[f].z * sc)
-    );
-    const first = p[0].clone();
-    const last = p[p.length - 1].clone();
-    first.x -= 0.55;
-    first.z -= 0.55;
-    last.x += 0.55;
-    last.z -= 0.55;
-    const pts = [first, ...p, last];
+    const stations = order.map((f) => ({
+      x: LAYOUT[f].x,
+      z: LAYOUT[f].z,
+      depth: effD(f),
+      neckY: gumY(f),
+    }));
     return {
-      geo: buildSculptedGumGeometry(pts, up),
-      palateGeo: buildPalateGeometry(pts, up),
+      geo: buildSculptedGumGeometry(stations, up),
+      palateGeo: buildPalateGeometry(stations, up),
     };
-  }, [order, sc, dir, up]);
+  }, [order, up]);
 
   useEffect(() => () => {
     geo.dispose();
@@ -633,7 +654,7 @@ function SculptedGum({
       {/* Palatal vault / mandibular floor */}
       <mesh geometry={palateGeo} receiveShadow renderOrder={xray ? 3 : 0}>
         <meshPhysicalMaterial
-          color="#FAEFEA"
+          color="#F6E3E0"
           map={tex?.gumMap ?? null}
           bumpMap={tex?.gumBump ?? null}
           bumpScale={0.035}
@@ -657,8 +678,8 @@ function SculptedGum({
           let best = order[0];
           let bd = Infinity;
           order.forEach((f) => {
-            const dx = LAYOUT[f].x * sc - e.point.x;
-            const dz = LAYOUT[f].z * sc - e.point.z;
+            const dx = LAYOUT[f].x - e.point.x;
+            const dz = LAYOUT[f].z - e.point.z;
             const dd = dx * dx + dz * dz;
             if (dd < bd) {
               bd = dd;
@@ -1197,11 +1218,11 @@ export default function JawViewer() {
   const switchArch = (next: "full" | "upper" | "lower") => {
     setArchView(next);
     if (next === "upper")
-      setCameraGoal({ pos: new THREE.Vector3(0, -8.0, 9.6), target: new THREE.Vector3(0, 1.0, 0) });
+      setCameraGoal({ pos: new THREE.Vector3(0, -10.5, 10.5), target: new THREE.Vector3(0, 1.0, -0.2) });
     else if (next === "lower")
-      setCameraGoal({ pos: new THREE.Vector3(0, 8.0, 9.6), target: new THREE.Vector3(0, -1.0, 0) });
+      setCameraGoal({ pos: new THREE.Vector3(0, 10.5, 10.5), target: new THREE.Vector3(0, -1.0, -0.2) });
     else
-      setCameraGoal({ pos: new THREE.Vector3(0, 2.2, 13.8), target: new THREE.Vector3(0, 0, 0.2) });
+      setCameraGoal({ pos: new THREE.Vector3(0, 1.8, 12.6), target: new THREE.Vector3(0, 0, 0.1) });
   };
 
   useEffect(() => {
@@ -1222,7 +1243,7 @@ export default function JawViewer() {
     if (outward.lengthSq() < 0.01) outward.set(0, 0, 1);
     const pos = target
       .clone()
-      .addScaledVector(outward, 11.6)
+      .addScaledVector(outward, 9.8)
       .add(new THREE.Vector3(0, f < 30 ? -1.1 : 1.3, 0));
     setCameraGoal({ pos, target });
   };
@@ -1233,14 +1254,13 @@ export default function JawViewer() {
         pos: new THREE.Vector3(0, 0.8, 13.8),
         target: new THREE.Vector3(0, -0.1, 0),
       });
-    } else if (archView === "upper") {
-      setCameraGoal({ pos: new THREE.Vector3(0, -8.0, 9.6), target: new THREE.Vector3(0, 1.0, 0) });
-    } else if (archView === "lower") {
-      setCameraGoal({ pos: new THREE.Vector3(0, 8.0, 9.6), target: new THREE.Vector3(0, -1.0, 0) });
     } else {
+      // Reset always restores the full arch from the front.
+      setArchView("full");
+      setAutoRotate(false);
       setCameraGoal({
-        pos: new THREE.Vector3(0, 2.2, 13.8),
-        target: new THREE.Vector3(0, 0, 0.2),
+        pos: new THREE.Vector3(0, 1.8, 12.6),
+        target: new THREE.Vector3(0, 0, 0.1),
       });
     }
   };
@@ -1267,12 +1287,14 @@ export default function JawViewer() {
     resetView(next);
   };
 
+  // Labels say what you will see: "Upper teeth" looks up at the upper
+  // occlusal surfaces, "Lower teeth" looks down at the lower ones.
   const jawPresets: { label: string; pos: [number, number, number]; target?: [number, number, number] }[] = [
-    { label: "Front", pos: [0, 1.6, 13.8] },
-    { label: "Upper", pos: [0, -8.0, 9.6], target: [0, 1.0, 0] },
-    { label: "Lower", pos: [0, 8.0, 9.6], target: [0, -1.0, 0] },
-    { label: "Left", pos: [-11.4, 1.8, 7.6] },
-    { label: "Right", pos: [11.4, 1.8, 7.6] },
+    { label: "Front", pos: [0, 1.8, 12.6], target: [0, 0, 0.1] },
+    { label: "Upper teeth", pos: [0, -10.5, 10.5], target: [0, 1.0, -0.2] },
+    { label: "Lower teeth", pos: [0, 10.5, 10.5], target: [0, -1.0, -0.2] },
+    { label: "Left", pos: [-10.6, 1.8, 7.2], target: [0, 0, 0] },
+    { label: "Right", pos: [10.6, 1.8, 7.2], target: [0, 0, 0] },
   ];
 
   const inspectPresets: { label: string; pos: [number, number, number] }[] = [
@@ -1437,7 +1459,7 @@ export default function JawViewer() {
           <CanvasErrorBoundary>
             <Canvas
               shadows
-              camera={{ position: [0, 2.2, 13.8], fov: 38 }}
+              camera={{ position: [0, 1.8, 12.6], fov: 38 }}
               dpr={mode === "inspect" ? [1, 2] : [1, 1.75]}
               gl={{
                 antialias: true,

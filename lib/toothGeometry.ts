@@ -3,14 +3,14 @@ import * as THREE from "three";
 export type ToothDim = { w: number; d: number; h: number; rl: number };
 
 export const TOOTH_DIM: Record<number, ToothDim> = {
-  1: { w: 0.88, d: 0.56, h: 1.04, rl: 1.28 },
-  2: { w: 0.68, d: 0.52, h: 0.94, rl: 1.2 },
-  3: { w: 0.76, d: 0.78, h: 1.02, rl: 1.5 },
-  4: { w: 0.72, d: 0.84, h: 0.88, rl: 1.22 },
-  5: { w: 0.74, d: 0.86, h: 0.84, rl: 1.18 },
-  6: { w: 1.12, d: 1.1, h: 0.78, rl: 1.18 },
-  7: { w: 1.02, d: 1.02, h: 0.74, rl: 1.12 },
-  8: { w: 0.92, d: 0.94, h: 0.7, rl: 0.95 },
+  1: { w: 0.92, d: 0.6, h: 1.06, rl: 1.3 },
+  2: { w: 0.7, d: 0.56, h: 0.96, rl: 1.22 },
+  3: { w: 0.78, d: 0.8, h: 1.04, rl: 1.52 },
+  4: { w: 0.72, d: 0.88, h: 0.86, rl: 1.24 },
+  5: { w: 0.74, d: 0.9, h: 0.82, rl: 1.2 },
+  6: { w: 1.08, d: 1.04, h: 0.76, rl: 1.2 },
+  7: { w: 1.0, d: 0.98, h: 0.72, rl: 1.14 },
+  8: { w: 0.9, d: 0.92, h: 0.68, rl: 0.96 },
 };
 
 export type RootSpec = {
@@ -97,20 +97,94 @@ function superellipse(c: number, s: number, rx: number, rz: number, p: number) {
 }
 
 /**
+ * Occlusal/incisal heightfield: y offset (relative to crown height) at
+ * normalised crown coordinates nx (mesial-distal, -1..1) and
+ * nz (lingual -1 .. buccal +1). This is what makes an incisor an edge,
+ * a canine a cusp and a molar a cusped table instead of a flat-topped pot.
+ * Returns [heightOffset, grooveFactor].
+ */
+function occlusalHeight(k: number, nx: number, nz: number, worn: boolean): [number, number] {
+  const ax = Math.min(1.15, Math.abs(nx));
+  const az = Math.min(1.15, Math.abs(nz));
+  let y = 0;
+  let groove = 0;
+  if (k === 1 || k === 2) {
+    // Incisal edge ridge slightly labial of centre; labial face slopes
+    // gently, lingual face falls into the fossa. Corners round off,
+    // more so on the lateral incisor.
+    const edge = 0.14;
+    const dz = nz - edge;
+    y = dz > 0 ? -0.16 * Math.pow(dz, 1.35) : -0.34 * Math.pow(-dz, 1.5);
+    y -= (k === 2 ? 0.16 : 0.1) * Math.pow(ax, 4);
+    if (!worn) {
+      // Faint mamelon lobes along the edge
+      y += 0.012 * Math.cos(nx * Math.PI * 2.2) * Math.exp(-Math.pow(dz / 0.16, 2));
+    }
+  } else if (k === 3) {
+    // Single cusp tip offset slightly mesial/labial, with mesial and
+    // (longer) distal cusp slopes falling to the proximal ridges.
+    const dx = nx - 0.06;
+    const dz = nz - 0.1;
+    y = 0.09 - 0.4 * dx * dx - 0.3 * dz * dz - 0.08 * Math.pow(ax, 3);
+    y = Math.max(y, -0.3);
+  } else if (k === 4 || k === 5) {
+    // Buccal cusp (taller, esp. 1st premolar) + lingual cusp, central
+    // groove between them, marginal ridges mesial/distal.
+    const buccal = 0.17 * Math.exp(-(nx * nx * 2.6 + Math.pow(nz - 0.52, 2) * 4.2));
+    const lingual =
+      (k === 4 ? 0.1 : 0.14) * Math.exp(-(nx * nx * 2.8 + Math.pow(nz + 0.52, 2) * 4.6));
+    const central = -0.11 * Math.exp(-Math.pow(nz / 0.2, 2)) * (1 - Math.min(1, nx * nx));
+    const marginal = 0.055 * Math.exp(-Math.pow((ax - 0.8) / 0.18, 2)) * (1 - az * 0.45);
+    const rimFall = -0.07 * Math.pow(Math.max(ax, az), 3);
+    y = buccal + lingual + central + marginal + rimFall - 0.02;
+    groove = Math.exp(-Math.pow(nz / 0.24, 2)) * (1 - Math.min(1, nx * nx * 0.8));
+  } else {
+    // Molar: four cusps (buccal pair slightly taller), central fossa,
+    // cross fissures, marginal ridges and the oblique ridge.
+    const cusp = (cx: number, cz: number, amp: number) =>
+      amp * Math.exp(-(Math.pow(nx - cx, 2) * 4.6 + Math.pow(nz - cz, 2) * 4.6));
+    const amp = k === 6 ? 0.145 : k === 7 ? 0.13 : 0.11;
+    const cusps =
+      cusp(-0.48, 0.48, amp) +
+      cusp(0.48, 0.48, amp * 0.94) +
+      cusp(-0.48, -0.48, amp * 0.9) +
+      cusp(0.48, -0.48, amp * 0.84) +
+      (k === 6 ? cusp(0.74, 0.02, amp * 0.5) : 0);
+    const fossa = -0.1 * Math.exp(-(nx * nx + nz * nz) / 0.16);
+    const fissureMD = -0.045 * Math.exp(-Math.pow(nz / 0.15, 2)) * (1 - Math.min(1, nx * nx * 0.7));
+    const fissureBL = -0.04 * Math.exp(-Math.pow(nx / 0.15, 2)) * (1 - Math.min(1, nz * nz * 0.7));
+    const marginal = 0.06 * Math.exp(-Math.pow((ax - 0.82) / 0.16, 2)) * (1 - az * 0.5);
+    const oblique =
+      0.04 * Math.exp(-Math.pow((nz + nx * 0.8) / 0.18, 2)) * (1 - Math.min(1, Math.hypot(nx, nz) * 0.8));
+    const rimFall = -0.08 * Math.pow(Math.max(ax, az), 3);
+    y = cusps + fossa + fissureMD + fissureBL + marginal + oblique + rimFall - 0.03;
+    groove = Math.min(
+      1,
+      Math.exp(-Math.pow(nz / 0.18, 2)) * 0.8 + Math.exp(-Math.pow(nx / 0.18, 2)) * 0.7
+    );
+  }
+  if (worn) {
+    y *= 0.32;
+    groove *= 0.3;
+  }
+  return [y, groove];
+}
+
+/**
  * Generates an anatomically sculpted crown BufferGeometry for tooth type k (1..8).
  * Origin: cementoenamel junction (CEJ / gumline) at y = 0, crown grows toward +y.
  * +z is labial/buccal (outward cheek/lip side), -z is lingual/palatal (tongue side).
+ * Silhouette per type: narrow neck at the CEJ, emergence bulge, then the
+ * type-specific taper into the occlusal heightfield above.
  */
 function buildCrownGeometry(k: number, worn = false, abraded = false, hero = false): THREE.BufferGeometry {
   const d = TOOTH_DIM[k];
   const rx0 = d.w * 0.5;
   const rz0 = d.d * 0.5;
-  const height = worn ? d.h * 0.78 : d.h;
+  const height = worn ? d.h * 0.8 : d.h;
 
-  // Hero (inspected) tooth gets ~2x tessellation so speculars roll smoothly
-  // with zero visible faceting; arch teeth stay perf-safe.
-  const segU = hero ? (k >= 6 ? 144 : 120) : k >= 6 ? 72 : 56;
-  const segV = hero ? (k >= 6 ? 64 : 56) : k >= 6 ? 32 : 28;
+  const segU = hero ? (k >= 6 ? 128 : 112) : k >= 6 ? 64 : 52;
+  const segV = hero ? 52 : 30;
 
   const positions: number[] = [];
   const colors: number[] = [];
@@ -123,8 +197,25 @@ function buildCrownGeometry(k: number, worn = false, abraded = false, hero = fal
   const cGroove = new THREE.Color("#D9C69E");
   const tmpColor = new THREE.Color();
 
+  // Profile helper: piecewise-smooth radius factor through control points.
+  const profile = (v: number, pts: [number, number][]): number => {
+    if (v <= pts[0][0]) return pts[0][1];
+    for (let i = 1; i < pts.length; i++) {
+      if (v <= pts[i][0]) {
+        const [v0, f0] = pts[i - 1];
+        const [v1, f1] = pts[i];
+        const t = smoothstep(v0, v1, v);
+        return f0 + (f1 - f0) * t;
+      }
+    }
+    return pts[pts.length - 1][1];
+  };
+
   for (let iv = 0; iv <= segV; iv++) {
-    const v = iv / segV; // 0 = CEJ collar, 1 = occlusal / incisal surface
+    // Concentrate rings near the neck (emergence) and the occlusal rim.
+    const t = iv / segV;
+    const v = t + 0.16 * Math.sin(t * Math.PI * 2) * (t - 0.5);
+    const vv = Math.max(0, Math.min(1, v));
 
     for (let iu = 0; iu <= segU; iu++) {
       const u = iu / segU;
@@ -132,274 +223,129 @@ function buildCrownGeometry(k: number, worn = false, abraded = false, hero = fal
       const c = Math.cos(th); // x direction (mesial/distal)
       const s = Math.sin(th); // z direction (+1 labial/buccal, -1 lingual/palatal)
 
-      let x = 0;
-      let y = v * height;
-      let z = 0;
-      let grooveFactor = 0;
-
+      let fx = 1;
+      let fz = 1;
+      let power = 2.6;
       if (k === 1 || k === 2) {
-        // ---- INCISOR: shovel crown, labial convexity, palatal fossa, cingulum, incisal edge ----
-        const neck = 0.83;
-        const flareX =
-          v < 0.72
-            ? neck + (1.0 - neck) * smoothstep(0, 0.72, v)
-            : 1.0 - 0.05 * smoothstep(0.72, 1, v);
-        // Thickness narrows sharply toward the incisal edge (chisel)
-        const baseZ = v < 0.35 ? 0.88 + 0.16 * Math.sin((v / 0.35) * Math.PI * 0.5) : 1.04;
-        const chiselZ = baseZ * (1 - 0.58 * Math.pow(smoothstep(0.28, 1, v), 1.35));
-        const sqPower = 2.5 + 1.3 * smoothstep(0.15, 0.9, v);
-
-        const [px, pz] = superellipse(c, s, rx0 * flareX, rz0 * chiselZ, sqPower);
-        x = px;
-        z = pz;
-
-        // Labial subtle convexity & faint developmental depressions
-        if (s > 0) {
-          const lobe = Math.cos(c * Math.PI * 1.4) * 0.014 * smoothstep(0.2, 0.85, v);
-          z += s * (0.07 * Math.sin(v * Math.PI) + lobe);
-        }
-        // Palatal cingulum bulge near CEJ + concave lingual fossa higher up
-        if (s < 0) {
-          const cingulum = 0.095 * Math.exp(-Math.pow((v - 0.22) / 0.16, 2));
-          const fossa = -0.09 * smoothstep(0.26, 0.6, v) * (1 - smoothstep(0.8, 1, v));
-          const marginal = Math.pow(Math.abs(c), 2.4) * 0.045 * smoothstep(0.25, 0.9, v);
-          z -= Math.abs(s) * (cingulum + fossa + marginal);
-        }
-
-        // Slight crown curvature: lateral incisor has slightly rounder distal corner
-        const incisalArch = k === 2 ? -0.08 * c * c - 0.025 * Math.max(0, c) : -0.04 * Math.pow(c, 4);
-        y += incisalArch * smoothstep(0.6, 1, v) * height;
-        // Very soft rounded incisal mamelons (only slightly visible on healthy unworn incisor)
-        if (!worn) {
-          // Three mamelon lobes (mesial / central / distal) on the incisal edge
-          const mamelon =
-            Math.exp(-Math.pow((c + 0.55) / 0.3, 2)) +
-            Math.exp(-Math.pow(c / 0.3, 2)) +
-            Math.exp(-Math.pow((c - 0.55) / 0.3, 2));
-          y += 0.011 * mamelon * smoothstep(0.82, 1, v);
-          const devGroove = Math.exp(-Math.pow((Math.abs(c) - 0.28) / 0.09, 2)) * smoothstep(0.3, 0.9, v) * Math.max(0, s);
-          z -= devGroove * 0.012; // actual shallow labial developmental depressions
-          grooveFactor = Math.max(grooveFactor, 0.35 * devGroove);
-        }
-        // Slight CEJ cervical line scallop
-        y -= 0.045 * Math.abs(s) * (1 - smoothstep(0, 0.25, v));
+        // Trapezoid blade: narrow neck, widest at the incisal third.
+        fx = profile(vv, [[0, 0.76], [0.3, 0.9], [0.62, 1.0], [0.88, 1.02], [1, 0.99]]);
+        // Chisel thickness: cervical bulge, thin incisal edge.
+        fz = profile(vv, [[0, 0.8], [0.28, 1.0], [0.55, 0.82], [0.85, 0.52], [1, 0.4]]);
+        power = 3.1;
       } else if (k === 3) {
-        // ---- CANINE: bold labial ridge, pointed pentagonal cusp ----
-        const neck = 0.82;
-        const flareX =
-          v < 0.56
-            ? neck + (1.03 - neck) * smoothstep(0, 0.56, v)
-            : 1.03 * (1 - 0.6 * Math.pow(smoothstep(0.56, 1, v), 1.45));
-        const taperZ =
-          v < 0.42
-            ? 0.9 + 0.13 * smoothstep(0, 0.42, v)
-            : 1.03 * (1 - 0.6 * Math.pow(smoothstep(0.42, 1, v), 1.35));
-
-        const [px, pz] = superellipse(c, s, rx0 * flareX, rz0 * taperZ, 2.2);
-        x = px;
-        z = pz;
-
-        // Prominent labial ridge
-        if (s > 0) {
-          z += s * Math.exp(-Math.pow(c * 1.9, 2)) * 0.075 * Math.sin(v * Math.PI);
-        } else {
-          // Lingual cingulum + subtle lingual ridge
-          const cing = 0.085 * Math.exp(-Math.pow((v - 0.22) / 0.15, 2));
-          const fossa = -0.055 * smoothstep(0.32, 0.65, v) * (1 - smoothstep(0.82, 1, v));
-          z -= Math.abs(s) * (cing + fossa);
-        }
-        // Characteristic pointed cusp peak at tip
-        if (!worn) {
-          const cuspPeak = Math.pow(Math.max(0, 1 - Math.abs(c - 0.1) * (c < 0.1 ? 1.35 : 0.9)), 1.2) * 0.065;
-          y += cuspPeak * smoothstep(0.6, 1, v);
-        }
-        y -= 0.04 * Math.abs(s) * (1 - smoothstep(0, 0.25, v));
+        fx = profile(vv, [[0, 0.78], [0.35, 0.98], [0.62, 1.0], [0.85, 0.9], [1, 0.8]]);
+        fz = profile(vv, [[0, 0.84], [0.32, 1.02], [0.65, 0.96], [1, 0.76]]);
+        power = 2.4;
       } else if (k === 4 || k === 5) {
-        // ---- PREMOLAR: rounded buccal & lingual walls, 2 sculpted cusps + central groove ----
-        const neck = 0.8;
-        const bulge =
-          v < 0.58
-            ? neck + (1.02 - neck) * smoothstep(0, 0.58, v)
-            : 1.02 - 0.16 * smoothstep(0.58, 1, v);
-        const [px, pz] = superellipse(c, s, rx0 * bulge, rz0 * bulge, 2.9);
-        x = px;
-        z = pz;
-
-        // Sculpted buccal (+z) and lingual (-z) cusps with central groove
-        const nx = x / rx0;
-        const nz = z / rz0;
-        const env = smoothstep(0.62, 1, v);
-        const buccalCusp = 0.17 * Math.exp(-(nx * nx * 1.4 + Math.pow(nz - 0.58, 2) * 4.5));
-        const lingualCusp =
-          (k === 4 ? 0.1 : 0.135) * Math.exp(-(nx * nx * 1.6 + Math.pow(nz + 0.58, 2) * 5.0));
-        const groove = -0.1 * Math.exp(-Math.pow(nz / 0.22, 2)) * (1 - Math.min(1, nx * nx * 0.8));
-        const centralPit = -0.05 * Math.exp(-(nx * nx + nz * nz) * 6.0);
-        const marginalRidges = 0.045 * Math.exp(-Math.pow((Math.abs(nx) - 0.78) / 0.2, 2));
-        const rim = 0.055 * Math.pow(Math.min(1, Math.hypot(nx, nz * 0.9)), 2.2);
-
-        // Triangular ridges running from each cusp tip down to the central groove
-        const triRidge = 0.05 * Math.exp(-Math.pow(nx / 0.16, 2)) * Math.abs(nz) * (1 - Math.abs(nz) * 0.55);
-        y += env * (worn ? groove * 0.35 + rim * 0.2 : buccalCusp + lingualCusp + groove + centralPit + marginalRidges + rim + triRidge);
-        grooveFactor = env * Math.exp(-Math.pow(nz / 0.28, 2)) * (1 - Math.min(1, nx * nx * 0.7));
-        // Subtle inward dome near very top rim
-        if (v > 0.9) {
-          const cap = smoothstep(0.9, 1, v);
-          x *= 1 - 0.08 * cap;
-          z *= 1 - 0.08 * cap;
-        }
-        y -= 0.03 * Math.abs(s) * (1 - smoothstep(0, 0.25, v));
+        fx = profile(vv, [[0, 0.78], [0.38, 1.0], [0.75, 0.97], [1, 0.9]]);
+        fz = profile(vv, [[0, 0.8], [0.36, 1.0], [0.78, 0.95], [1, 0.88]]);
+        power = 2.8;
       } else {
-        // ---- MOLAR (6, 7, 8): broad occlusal table, 4-5 anatomical cusps + central fossa & fissures ----
-        const neck = 0.81;
-        const bulge =
-          v < 0.56
-            ? neck + (1.02 - neck) * smoothstep(0, 0.56, v)
-            : 1.02 - 0.13 * smoothstep(0.56, 1, v);
-        const pwr = k === 8 ? 3.0 : 3.7;
-        const [px, pz] = superellipse(c, s, rx0 * bulge, rz0 * bulge, pwr);
-        x = px;
-        z = pz;
-
-        // Slight buccal/lingual anatomical grooves along side walls
-        const sideGroove =
-          -0.035 * Math.exp(-Math.pow(c / 0.18, 2)) * Math.abs(s) * smoothstep(0.25, 0.85, v);
-        z += Math.sign(s) * sideGroove;
-
-        // Occlusal cusps & central developmental cross-grooves
-        const nx = x / rx0;
-        const nz = z / rz0;
-        const env = smoothstep(0.68, 1, v);
-
-        const c1 = Math.exp(-(Math.pow(nx - 0.5, 2) * 3.8 + Math.pow(nz - 0.5, 2) * 3.8));
-        const c2 = Math.exp(-(Math.pow(nx + 0.5, 2) * 3.8 + Math.pow(nz - 0.5, 2) * 3.8));
-        const c3 = Math.exp(-(Math.pow(nx - 0.5, 2) * 3.8 + Math.pow(nz + 0.5, 2) * 3.8));
-        const c4 = Math.exp(-(Math.pow(nx + 0.5, 2) * 3.8 + Math.pow(nz + 0.5, 2) * 3.8));
-        const cuspAmp = k === 6 ? 0.078 : k === 7 ? 0.07 : 0.058;
-        // 5th (distal) cusp, characteristic of the 1st molar
-        const c5 = k === 6 ? Math.exp(-(Math.pow(nx - 0.72, 2) * 6.0 + Math.pow(nz - 0.05, 2) * 6.0)) : 0;
-        const cusps = cuspAmp * (c1 + c2 * 1.05 + c3 * 0.96 + c4 * 0.92 + c5 * 0.62);
-
-        const mdCentre = 0.07 * Math.sin(nx * 2.6 + k) + 0.03 * Math.sin(nx * 5.1);
-        const blCentre = 0.06 * Math.sin(nz * 2.9 + k * 1.7);
-        const mdGroove = -0.03 * Math.exp(-Math.pow((nz - mdCentre) / 0.26, 2));
-        const blGroove = -0.027 * Math.exp(-Math.pow((nx - blCentre) / 0.26, 2));
-        const centralPit = -0.04 * Math.exp(-(nx * nx + nz * nz) * 5.0);
-
-        // Oblique ridge (diagonal enamel bridge) + mesial/distal marginal ridges
-        const oblique = 0.045 * Math.exp(-Math.pow((nz + nx * 0.85) / 0.17, 2)) * (1 - Math.min(1, Math.hypot(nx, nz) * 0.75));
-        const marginal = 0.04 * Math.exp(-Math.pow((Math.abs(nx) - 0.82) / 0.16, 2)) * (1 - Math.abs(nz) * 0.5);
-        // Cusp of Carabelli: small accessory cusp on palatal side of upper 1st molar
-        const carabelli = k === 6 ? 0.05 * Math.exp(-(Math.pow(nx + 0.52, 2) * 7 + Math.pow(nz + 0.78, 2) * 7)) : 0;
-        const occOffset = worn
-          ? (mdGroove + blGroove) * 0.25 + centralPit * 0.35
-          : cusps + mdGroove + blGroove + centralPit + oblique + marginal + carabelli;
-        y += env * occOffset;
-        // Cross fissures + diagonal buccal/lingual fissure extensions (stained in vertex colour)
-        const diagFissure = Math.exp(-Math.pow((nz - 0.55 * Math.abs(nx)) / 0.13, 2)) * Math.max(0, nz);
-        const fissureBreak = 0.72 + 0.28 * Math.sin(nx * 9.3 + nz * 7.1 + k * 3.0);
-        grooveFactor =
-          env *
-          Math.min(
-            1,
-            ((Math.exp(-Math.pow((nz - mdCentre) / 0.19, 2)) +
-              Math.exp(-Math.pow((nx - blCentre) / 0.19, 2))) *
-              0.75 +
-              diagFissure * 0.45) *
-              fissureBreak
-          );
-
-        if (v > 0.92) {
-          const cap = smoothstep(0.92, 1, v);
-          x *= 1 - 0.05 * cap;
-          z *= 1 - 0.05 * cap;
-        }
-        y -= 0.028 * Math.abs(s) * (1 - smoothstep(0, 0.25, v));
+        fx = profile(vv, [[0, 0.8], [0.36, 1.01], [0.72, 0.98], [1, 0.92]]);
+        fz = profile(vv, [[0, 0.82], [0.34, 1.0], [0.74, 0.96], [1, 0.9]]);
+        power = 3.3;
       }
 
-      // Cervical constriction: subtle CEJ waist where enamel meets cementum
-      const cejWaist = 1 - 0.022 * Math.exp(-Math.pow((v - 0.07) / 0.09, 2));
+      let [x, z] = superellipse(c, s, rx0 * fx, rz0 * fz, power);
+
+      if (k >= 6) {
+        // Rhomboid molar outline: buccal side shifted mesially.
+        x += (z / (rz0 || 1)) * 0.055 * smoothstep(0.15, 1, vv);
+        // Buccal developmental groove between the buccal cusps.
+        if (s > 0.3) {
+          const g = Math.exp(-Math.pow(c / 0.16, 2)) * smoothstep(0.3, 0.9, vv);
+          z -= g * 0.035;
+        }
+      }
+      if (k === 4 || k === 5) {
+        // Buccal half broader than lingual half.
+        z *= s > 0 ? 1.04 : 0.93;
+      }
+      if (k <= 3 && s > 0) {
+        // Convex labial face with a gentle central ridge (canine strongest).
+        const ridge = k === 3 ? 0.03 : 0.014;
+        z += s * (0.02 * Math.sin(vv * Math.PI) + ridge * Math.exp(-Math.pow(c * 1.8, 2)) * Math.sin(vv * Math.PI));
+      }
+      if (k <= 3 && s < 0) {
+        // Cingulum near the neck, concave lingual fossa above it,
+        // marginal ridges at the proximal edges.
+        const cingulum = 0.045 * Math.exp(-Math.pow((vv - 0.2) / 0.15, 2));
+        const fossa = -0.075 * smoothstep(0.3, 0.62, vv) * (1 - smoothstep(0.82, 1, vv));
+        const marginal = Math.pow(Math.abs(c), 2.4) * 0.022 * smoothstep(0.3, 0.9, vv);
+        z -= Math.abs(s) * (cingulum + fossa + marginal);
+      }
+
+      // Occlusal heightfield fades in over the top third of the wall so
+      // cusp slopes are continuous with the side walls.
+      const nx = x / rx0;
+      const nz = z / rz0;
+      const [occ, grooveFactor] = occlusalHeight(k, nx, nz, worn);
+      const env = smoothstep(0.58, 1, vv);
+      let y = vv * height + env * occ;
+      // CEJ scallop: gumline sits slightly higher (toward root) proximally.
+      y -= 0.035 * Math.abs(c) * (1 - smoothstep(0, 0.3, vv));
+
+      // Subtle CEJ waist where enamel meets cementum.
+      const cejWaist = 1 - 0.02 * Math.exp(-Math.pow((vv - 0.06) / 0.08, 2));
       x *= cejWaist;
       z *= cejWaist;
 
-      // Cervical abrasion notch (V-shaped wedge carved right near labial gumline)
-      if (abraded && s > 0.25 && v > 0.04 && v < 0.36) {
+      // Cervical abrasion notch (V-shaped wedge near labial gumline).
+      if (abraded && s > 0.25 && vv > 0.04 && vv < 0.36) {
         const notch =
-          Math.max(0, 1 - Math.abs(v - 0.18) / 0.12) * Math.pow((s - 0.25) / 0.75, 1.3);
+          Math.max(0, 1 - Math.abs(vv - 0.18) / 0.12) * Math.pow((s - 0.25) / 0.75, 1.3);
         z -= notch * d.d * 0.22;
       }
 
       positions.push(x, y, z);
-      uvs.push(u, v);
+      uvs.push(u, vv);
 
-      // Anatomical vertex shading: warm cervical ivory -> pearlescent enamel -> subtle incisal/groove depth
-      if (v < 0.35) {
-        tmpColor.copy(cNeck).lerp(cMid, smoothstep(0, 0.35, v));
-      } else if (k <= 3 && v > 0.78) {
-        tmpColor.copy(cMid).lerp(cIncisal, smoothstep(0.78, 1, v));
+      if (vv < 0.35) {
+        tmpColor.copy(cNeck).lerp(cMid, smoothstep(0, 0.35, vv));
+      } else if (k <= 3 && vv > 0.78) {
+        tmpColor.copy(cMid).lerp(cIncisal, smoothstep(0.78, 1, vv));
       } else {
         tmpColor.copy(cMid);
       }
-      if (grooveFactor > 0.01 && !worn) {
-        tmpColor.lerp(cGroove, Math.min(1, grooveFactor) * 0.38);
+      if (grooveFactor > 0.01 && env > 0.3) {
+        tmpColor.lerp(cGroove, Math.min(1, grooveFactor) * 0.34 * env);
       }
-      // Subtle interproximal contact darkening on mesial/distal sides
-      const prox = Math.pow(Math.abs(c), 3) * 0.05;
+      const prox = Math.pow(Math.abs(c), 3) * 0.045;
       tmpColor.offsetHSL(0, 0, -prox);
       colors.push(tmpColor.r, tmpColor.g, tmpColor.b);
     }
   }
 
-  // Side walls indices
   const ring = segU + 1;
   for (let iv = 0; iv < segV; iv++) {
     for (let iu = 0; iu < segU; iu++) {
       const a = iv * ring + iu;
       const b = a + 1;
-      const c = a + ring;
-      const dIdx = c + 1;
-      indices.push(a, c, b);
-      indices.push(b, c, dIdx);
+      const cc = a + ring;
+      const dd = cc + 1;
+      indices.push(a, cc, b);
+      indices.push(b, cc, dd);
     }
   }
 
-  // Close top occlusal/incisal cap smoothly into a sculpted center vertex
-  let topAvgX = 0,
-    topAvgY = 0,
-    topAvgZ = 0;
+  // Occlusal cap: concentric rings evaluated on the same heightfield, so
+  // cusps/fossa/edge are one continuous sculpted surface.
   const topStart = segV * ring;
-  for (let iu = 0; iu < segU; iu++) {
-    const idx = (topStart + iu) * 3;
-    topAvgX += positions[idx];
-    topAvgY += positions[idx + 1];
-    topAvgZ += positions[idx + 2];
-  }
-  topAvgX /= segU;
-  topAvgY /= segU;
-  topAvgZ /= segU;
-
-  // Center depth: molars/premolars dip slightly into central fossa; incisors/canines stay crisp
-  if (k >= 6) topAvgY -= worn ? 0.02 : 0.06;
-  else if (k === 4 || k === 5) topAvgY -= worn ? 0.015 : 0.08;
-  else if (k === 3 && !worn) topAvgY += 0.02;
-
-  const topCenterColor =
-    k >= 4 && !worn ? cMid.clone().lerp(cGroove, 0.35) : k <= 3 ? cIncisal : cMid;
-  // Concentric inner rings so the occlusal table shades as a continuous
-  // sculpted surface instead of long star-fan triangles meeting at a point.
-  const capRings = hero ? [0.8, 0.62, 0.44, 0.26] : [0.72, 0.5, 0.3];
+  const capRings = hero ? [0.82, 0.66, 0.5, 0.34, 0.18] : [0.76, 0.55, 0.34, 0.16];
   let prevRingStart = topStart;
   for (const f of capRings) {
     const ringStart = positions.length / 3;
-    const lift = Math.pow(1 - f, 1.6); // ease height toward centre depth
     for (let iu = 0; iu <= segU; iu++) {
       const src = (topStart + iu) * 3;
-      const px = topAvgX + (positions[src] - topAvgX) * f;
-      const pz = topAvgZ + (positions[src + 2] - topAvgZ) * f;
-      const py = positions[src + 1] + (topAvgY - positions[src + 1]) * lift;
-      positions.push(px, py, pz);
+      const px = positions[src] * f;
+      const pz = positions[src + 2] * f;
+      const [occ, grooveFactor] = occlusalHeight(k, px / rx0, pz / rz0, worn);
+      positions.push(px, height + occ, pz);
       uvs.push(0.5 + (px / (rx0 * 2 || 1)) * 0.5, 0.5 + (pz / (rz0 * 2 || 1)) * 0.5);
-      const cc = new THREE.Color(colors[src], colors[src + 1], colors[src + 2]).lerp(topCenterColor, lift * 0.85);
-      colors.push(cc.r, cc.g, cc.b);
+      tmpColor.copy(cMid);
+      if (k <= 3) tmpColor.lerp(cIncisal, 0.55);
+      if (grooveFactor > 0.01) tmpColor.lerp(cGroove, Math.min(1, grooveFactor) * 0.34);
+      colors.push(tmpColor.r, tmpColor.g, tmpColor.b);
     }
     for (let iu = 0; iu < segU; iu++) {
       indices.push(prevRingStart + iu, ringStart + iu, prevRingStart + iu + 1);
@@ -407,17 +353,20 @@ function buildCrownGeometry(k: number, worn = false, abraded = false, hero = fal
     }
     prevRingStart = ringStart;
   }
+  const [centreOcc, centreGroove] = occlusalHeight(k, 0, 0, worn);
   const topCenterIdx = positions.length / 3;
-  positions.push(topAvgX, topAvgY, topAvgZ);
+  positions.push(0, height + centreOcc, 0);
   uvs.push(0.5, 0.5);
-  colors.push(topCenterColor.r, topCenterColor.g, topCenterColor.b);
+  tmpColor.copy(k <= 3 ? cIncisal : cMid);
+  if (centreGroove > 0.01) tmpColor.lerp(cGroove, Math.min(1, centreGroove) * 0.34);
+  colors.push(tmpColor.r, tmpColor.g, tmpColor.b);
   for (let iu = 0; iu < segU; iu++) {
     indices.push(prevRingStart + iu, topCenterIdx, prevRingStart + iu + 1);
   }
 
-  // Close bottom CEJ cap (meets roots cleanly)
+  // Close bottom CEJ cap (meets roots cleanly).
   const botCenterIdx = positions.length / 3;
-  positions.push(0, 0, 0);
+  positions.push(0, -0.02, 0);
   uvs.push(0.5, 0);
   colors.push(cNeck.r, cNeck.g, cNeck.b);
   for (let iu = 0; iu < segU; iu++) {
@@ -433,6 +382,7 @@ function buildCrownGeometry(k: number, worn = false, abraded = false, hero = fal
   return geo;
 }
 
+
 /** Smoothly curved tapered anatomical root geometry (origin at CEJ y=0, extends to y=-len). */
 function buildRootGeometry(spec: RootSpec, hero = false): THREE.BufferGeometry {
   const segU = hero ? 44 : 22;
@@ -441,14 +391,14 @@ function buildRootGeometry(spec: RootSpec, hero = false): THREE.BufferGeometry {
   const colors: number[] = [];
   const uvs: number[] = [];
   const indices: number[] = [];
-  const cCerv = new THREE.Color("#F4EAD0"); // pale cementum at neck
-  const cApex = new THREE.Color("#DEC9A2"); // natural ivory-cementum toward apex
+  const cCerv = new THREE.Color("#F7EED6"); // pale cementum at neck
+  const cApex = new THREE.Color("#E9DAB9"); // natural ivory-cementum toward apex
   const rc = new THREE.Color();
 
   for (let iv = 0; iv <= segV; iv++) {
     const t = iv / segV; // 0 = CEJ, 1 = root apex
     const y = -t * spec.len;
-    const taper = Math.pow(1 - t, 0.58);
+    const taper = Math.pow(1 - t, 0.72);
     // Root-trunk flare near CEJ so multi-rooted teeth bifurcate instead of pinching
     const trunk = 1 + 0.16 * Math.exp(-Math.pow(t / 0.16, 2));
     const r = (spec.rBot + (spec.rTop - spec.rBot) * taper) * trunk;
@@ -462,13 +412,13 @@ function buildRootGeometry(spec: RootSpec, hero = false): THREE.BufferGeometry {
       const u = iu / segU;
       const th = u * Math.PI * 2;
       // Longitudinal root fluting (proximal concavities) fading toward the apex
-      const flute = 1 - 0.1 * Math.pow(Math.abs(Math.cos(th)), 3) * (1 - t * 0.8);
+      const flute = 1 - 0.045 * Math.pow(Math.abs(Math.cos(th)), 3) * (1 - t * 0.8);
       const x = cx + Math.cos(th) * r * sx * flute;
       const z = cz + Math.sin(th) * r * sz * flute;
       positions.push(x, y, z);
       uvs.push(u, t);
       rc.copy(cCerv).lerp(cApex, Math.pow(t, 0.8));
-      const fluteShade = 1 - 0.1 * Math.pow(Math.abs(Math.cos(th)), 3) * (1 - t);
+      const fluteShade = 1 - 0.05 * Math.pow(Math.abs(Math.cos(th)), 3) * (1 - t);
       colors.push(rc.r * fluteShade, rc.g * fluteShade, rc.b * fluteShade);
     }
   }
@@ -487,7 +437,7 @@ function buildRootGeometry(spec: RootSpec, hero = false): THREE.BufferGeometry {
 
   // Round off apex cap
   const apexIdx = positions.length / 3;
-  positions.push(spec.x + spec.bendX, -spec.len - 0.008, spec.z + spec.bendZ);
+  positions.push(spec.x + spec.bendX, -spec.len - 0.045, spec.z + spec.bendZ);
   colors.push(cApex.r, cApex.g, cApex.b);
   uvs.push(0.5, 1);
   const lastRing = segV * ring;
@@ -569,72 +519,101 @@ export function buildPulpCanalGeometry(spec: RootSpec, crownH: number): THREE.Bu
   return geo;
 }
 
+/** One tooth station along an arch, used to sculpt gum + palate/floor. */
+export type GumStation = {
+  x: number;
+  z: number;
+  /** Effective buccolingual depth of the tooth at this station. */
+  depth: number;
+  /** Y of the cementoenamel junction (neck) at this station. */
+  neckY: number;
+};
+
 /**
- * Sculpted anatomical palatal vault (upper) or mandibular lingual floor (lower)
- * so the jaw looks like a complete, solid clinical specimen from every angle.
+ * Vaulted palate (upper) / horseshoe sublingual floor (lower) as a smooth
+ * grid spanning the inside of the arch. Edges meet the lingual gum ridge;
+ * the upper surface domes up to the midline with anterior rugae, the lower
+ * surface is a shallow tongue-space depression. No board, no midline slit,
+ * no wedge.
  */
-export function buildPalateGeometry(
-  archPoints: THREE.Vector3[],
-  up: boolean
-): THREE.BufferGeometry {
-  // Arch points run from right posterior (18/48) -> anterior (11/21) -> left posterior (28/38)
-  const curve = new THREE.CatmullRomCurve3(archPoints);
-  const segU = 72;
-  const segV = 18; // from outer dental arch inward toward midline palate/floor
+export function buildPalateGeometry(stations: GumStation[], up: boolean): THREE.BufferGeometry {
+  const dir = up ? 1 : -1;
+  const frontZ = Math.max(...stations.map((s) => s.z));
+  const backZ = Math.min(...stations.map((s) => s.z));
+  const zFront = frontZ + 0.1;
+  const zBack = backZ - (up ? 0.85 : 0.55);
+
+  // Inner half-width + neck height at a given z, from the side stations.
+  const sideAt = (z: number): { hw: number; neckY: number } => {
+    // Stations run right-posterior -> anterior -> left-posterior; the
+    // right half (x<0) has z monotonic from back to front.
+    const right = stations.filter((s) => s.x <= 0.01);
+    if (z <= right[0].z) return { hw: Math.abs(right[0].x) - right[0].depth / 2, neckY: right[0].neckY };
+    for (let i = 1; i < right.length; i++) {
+      if (z <= right[i].z) {
+        const a = right[i - 1];
+        const b = right[i];
+        const t = (z - a.z) / (b.z - a.z || 1);
+        return {
+          hw: Math.abs(a.x + (b.x - a.x) * t) - (a.depth + (b.depth - a.depth) * t) / 2,
+          neckY: a.neckY + (b.neckY - a.neckY) * t,
+        };
+      }
+    }
+    const last = right[right.length - 1];
+    return { hw: Math.abs(last.x) - last.depth / 2, neckY: last.neckY };
+  };
+
+  const rows = 44;
+  const cols = 36;
   const positions: number[] = [];
   const uvs: number[] = [];
   const indices: number[] = [];
 
-  const baseY = archPoints[Math.floor(archPoints.length / 2)].y;
-  const dir = up ? 1 : -1;
-
-  for (let iv = 0; iv <= segV; iv++) {
-    const v = iv / segV; // 0 = gum arch, 1 = inner midline/posterior vault
-    for (let iu = 0; iu <= segU; iu++) {
-      const u = iu / segU;
-      const p = curve.getPointAt(u);
-      // Blend toward the midline seam: x -> 0 while z follows the palate's
-      // own front-to-back span, so the vault is a shaped surface, not a fan
-      // sheet converging on one point. Lower floor stays narrower/shallower.
-      const zMid = -2.45 + 4.85 * Math.pow(Math.sin(Math.PI * u), 0.85);
-      const x = p.x * (1 - v * (up ? 0.99 : 0.9));
-      const z = p.z + (zMid - p.z) * v * (up ? 0.96 : 0.82);
-      // Upper palate arches upward (+y); lower sublingual floor dips gently (-y)
-      const dome = up
-        ? Math.sin(v * Math.PI * 0.62) * 1.05 * (0.55 + 0.45 * Math.sin(Math.PI * u))
-        : -Math.sin(v * Math.PI * 0.55) * 0.42;
-      // Subtle palatal rugae ripples on anterior upper palate
-      const rugae =
-        up && v > 0.12 && v < 0.62
-          ? Math.sin(v * Math.PI * 7) * 0.03 * (1 - Math.abs(u - 0.5) * 1.6)
-          : 0;
-      // Midpalatine raphe groove + incisive papilla bump (upper palate)
-      const raphe = up ? -0.035 * Math.exp(-Math.pow((u - 0.5) / 0.035, 2)) * smoothstep(0.25, 0.8, v) : 0;
-      const incisive = up ? 0.07 * Math.exp(-(Math.pow((u - 0.5) / 0.045, 2) + Math.pow((v - 0.18) / 0.09, 2))) : 0;
-      const y = p.y * (1 - v * 0.2) + baseY * (v * 0.2) + dome + dir * 0.18 + rugae + raphe + incisive;
-
-      positions.push(x, y, z);
-      uvs.push(u, v);
-    }
-  }
-
-  const ring = segU + 1;
-  for (let iv = 0; iv < segV; iv++) {
-    for (let iu = 0; iu < segU; iu++) {
-      const a = iv * ring + iu;
-      const b = a + 1;
-      const c = a + ring;
-      const d = c + 1;
+  for (let ir = 0; ir <= rows; ir++) {
+    const rz = ir / rows; // 0 posterior, 1 anterior
+    const z = zBack + (zFront - zBack) * rz;
+    const { hw: hwRaw, neckY } = sideAt(Math.max(z, backZ));
+    // Rounded posterior closure (soft palate / retromolar taper) and a
+    // rounded anterior edge behind the incisors.
+    const postTaper = 0.62 + 0.38 * smoothstep(0, 0.16, rz);
+    const antTaper = 0.55 + 0.45 * smoothstep(1, 0.86, rz);
+    const hw = Math.max(0.12, hwRaw * postTaper * antTaper);
+    const edgeY = neckY + dir * 0.94;
+    for (let ic = 0; ic <= cols; ic++) {
+      const cx = (ic / cols) * 2 - 1; // -1..1 across
+      const x = cx * hw;
+      const domeProfile = Math.pow(Math.max(0, 1 - cx * cx), 0.75);
+      let y: number;
       if (up) {
-        indices.push(a, b, c);
-        indices.push(b, d, c);
+        // Vault: highest at midline, deeper toward the back.
+        const vault = (0.22 + 0.34 * (1 - rz)) * domeProfile;
+        // Rugae: transverse ridges on the anterior third.
+        const rugaeMask = smoothstep(0.62, 0.8, rz) * (1 - smoothstep(0.94, 1, rz));
+        const rugae = -0.04 * Math.sin((zFront - z) * 10.5) * rugaeMask * Math.exp(-Math.pow(x / 1.15, 2));
+        // Soft palate falls away at the very back.
+        const soft = -0.5 * smoothstep(0.14, 0, rz) * domeProfile;
+        y = edgeY + dir * (vault + rugae + soft);
       } else {
-        indices.push(a, c, b);
-        indices.push(b, c, d);
+        // Sublingual floor: edges rise to the lingual gum, centre is a
+        // shallow depression under the tongue space.
+        y = neckY - 0.98 + 0.34 * domeProfile + 0.1 * smoothstep(0.7, 1, rz) * domeProfile;
       }
+      positions.push(x, y, z);
+      uvs.push((x + 3) / 2.2, (z + 3) / 2.2);
     }
   }
-
+  const ring = cols + 1;
+  for (let ir = 0; ir < rows; ir++) {
+    for (let ic = 0; ic < cols; ic++) {
+      const a = ir * ring + ic;
+      const b = a + 1;
+      const cc = a + ring;
+      const dd = cc + 1;
+      if (up) indices.push(a, b, cc, b, dd, cc);
+      else indices.push(a, cc, b, b, cc, dd);
+    }
+  }
   const geo = new THREE.BufferGeometry();
   geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
   geo.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
@@ -643,53 +622,139 @@ export function buildPalateGeometry(
   return geo;
 }
 
-/** Sculpted gingival arch with organic scalloped collar ridges between teeth. */
-export function buildSculptedGumGeometry(
-  points: THREE.Vector3[],
-  up: boolean
-): THREE.BufferGeometry {
-  const curve = new THREE.CatmullRomCurve3(points);
-  const tubularSegments = 240;
-  const radialSegments = 28;
-  const baseRadius = 0.5;
-  const geo = new THREE.TubeGeometry(curve, tubularSegments, baseRadius, radialSegments, false);
-  const pos = geo.attributes.position as THREE.BufferAttribute;
+/**
+ * Alveolar ridge + gingiva as a swept cross-section following the arch:
+ * thin attached gingiva hugging each neck, scalloped margin with papillae
+ * peaking between teeth, natural ridge thickness, tapered rounded
+ * posterior ends. Not a tube, not a slab.
+ */
+export function buildSculptedGumGeometry(stations: GumStation[], up: boolean): THREE.BufferGeometry {
   const dir = up ? 1 : -1;
-
-  const p = new THREE.Vector3();
-  const c = new THREE.Vector3();
-  for (let i = 0; i < pos.count; i++) {
-    p.fromBufferAttribute(pos, i);
-    const ringIdx = Math.floor(i / (radialSegments + 1));
-    const u = ringIdx / tubularSegments;
-    curve.getPointAt(u, c);
-
-    const dx = p.x - c.x;
-    const dy = p.y - c.y;
-    const dz = p.z - c.z;
-
-    // Interdental papillae: triangular peaks between teeth, scalloped margin over each crown
-    const papillaWave = Math.sin(u * Math.PI * 16 + Math.PI / 2);
-    const scallop = Math.sign(papillaWave) * Math.pow(Math.abs(papillaWave), 0.3) * 0.15;
-    // Taper the tube closed at both posterior ends (no pink oval blobs)
-    const endTaper = 0.32 + 0.68 * smoothstep(0, 0.045, u) * smoothstep(1, 0.955, u);
-    // Orange-peel stippling micro-relief (deterministic hash noise)
-    const stipple =
-      Math.sin(u * 620 + Math.atan2(dz, dx) * 9) * Math.sin(u * 430 - dy * 14) * 0.016;
-    // Flatten slightly on the outer gingival crest toward the root apex and widen vertically
-    const crestSide = (dy * dir > 0 ? 1.28 : 0.62) * endTaper;
-    const outward = (Math.hypot(dx, dz) > 0 ? 0.68 + scallop * 0.35 + stipple : 1) * endTaper;
-
-    pos.setXYZ(
-      i,
-      c.x + dx * outward,
-      c.y + dy * crestSide + dir * scallop * (dy * dir < 0 ? 0.85 : 0.15),
-      c.z + dz * outward
-    );
+  // Extend past the last molars so the ridge tapers closed behind them.
+  const ext = (a: GumStation, b: GumStation): GumStation => ({
+    x: a.x + (a.x - b.x) * 0.85,
+    z: a.z + (a.z - b.z) * 0.85,
+    depth: a.depth * 0.72,
+    neckY: a.neckY,
+  });
+  const pts: GumStation[] = [
+    ext(stations[0], stations[1]),
+    ...stations,
+    ext(stations[stations.length - 1], stations[stations.length - 2]),
+  ];
+  const curve = new THREE.CatmullRomCurve3(
+    pts.map((p) => new THREE.Vector3(p.x, p.neckY, p.z)),
+    false,
+    "catmullrom",
+    0.35
+  );
+  // Arc-length parameter of each control station, for depth/neck/papilla
+  // interpolation independent of curve parameterisation.
+  const chord: number[] = [0];
+  for (let i = 1; i < pts.length; i++) {
+    chord.push(chord[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z));
   }
+  const totalChord = chord[chord.length - 1] || 1;
+
+  // Cross-section profile: [outward offset beyond tooth surface, rootward
+  // distance from neck]. Negative rootward = crownward (margin on crown).
+  // Buccal margin -> buccal ridge -> crest -> lingual ridge -> lingual
+  // margin -> inner bridge (hidden inside the tooth) -> close.
+  const profile: [number, number, "b" | "l" | "c" | "i"][] = [
+    [0.035, -0.1, "b"],
+    [0.1, 0.0, "b"],
+    [0.155, 0.3, "b"],
+    [0.135, 0.62, "b"],
+    [0.06, 0.9, "b"],
+    [0.0, 1.02, "c"],
+    [-0.06, 0.9, "l"],
+    [-0.12, 0.6, "l"],
+    [-0.13, 0.3, "l"],
+    [-0.08, 0.0, "l"],
+    [-0.03, -0.09, "l"],
+    [-0.3, -0.1, "i"],
+    [0.3, -0.1, "i"],
+  ];
+  const profN = profile.length;
+  const samples = 260;
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+
+  const centre = new THREE.Vector3();
+  const tangent = new THREE.Vector3();
+  for (let is = 0; is <= samples; is++) {
+    const u = is / samples;
+    curve.getPointAt(u, centre);
+    curve.getTangentAt(u, tangent);
+    // Outward horizontal normal (away from arch centre).
+    let nx = tangent.z;
+    let nz = -tangent.x;
+    const nl = Math.hypot(nx, nz) || 1;
+    nx /= nl;
+    nz /= nl;
+    if (nx * centre.x + nz * (centre.z + 0.2) < 0) {
+      nx = -nx;
+      nz = -nz;
+    }
+    // Interpolate depth / neckY / papilla phase at this arc position.
+    const arc = u * totalChord;
+    let seg = 0;
+    while (seg < chord.length - 2 && chord[seg + 1] < arc) seg++;
+    const segT = Math.max(
+      0,
+      Math.min(1, (arc - chord[seg]) / (chord[seg + 1] - chord[seg] || 1))
+    );
+    const depth = pts[seg].depth + (pts[seg + 1].depth - pts[seg].depth) * segT;
+    const neckY = pts[seg].neckY + (pts[seg + 1].neckY - pts[seg].neckY) * segT;
+    // Papilla peaks midway between tooth centres (at the contact), but
+    // not in the extension segments beyond the last molars.
+    const inArch = seg >= 1 && seg <= pts.length - 3;
+    const papilla = inArch ? Math.pow(Math.sin(Math.PI * segT), 1.4) : 0;
+    // Posterior taper: cross-section shrinks toward the ridge core.
+    const endTaper = 0.18 + 0.82 * smoothstep(0, 0.035, u) * smoothstep(1, 0.965, u);
+
+    for (let ip = 0; ip <= profN; ip++) {
+      const [off, rootward, side] = profile[ip % profN];
+      const half = depth / 2;
+      let o: number;
+      if (side === "b") o = half + off;
+      else if (side === "l") o = -(half - off); // off is negative on lingual side
+      else if (side === "c") o = 0;
+      else o = off * depth; // inner bridge
+      let r = rootward;
+      // Scalloped margin: papilla reaches crownward between teeth and
+      // fills the embrasure; margin over each centre sits rootward.
+      if (rootward < 0 && side !== "i") {
+        r -= papilla * 0.075;
+        o += Math.sign(o) * papilla * 0.035;
+      }
+      // Taper toward a point inside the ridge at the posterior ends.
+      o *= endTaper;
+      r = 0.42 + (r - 0.42) * endTaper;
+      positions.push(centre.x + nx * o, neckY + dir * r, centre.z + nz * o);
+      uvs.push(u * 18, ip / profN);
+    }
+  }
+  const ring = profN + 1;
+  for (let is = 0; is < samples; is++) {
+    for (let ip = 0; ip < profN; ip++) {
+      const a = is * ring + ip;
+      const b = a + 1;
+      const cc = a + ring;
+      const dd = cc + 1;
+      if (up) indices.push(a, cc, b, b, cc, dd);
+      else indices.push(a, b, cc, b, dd, cc);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
   geo.computeVertexNormals();
   return geo;
 }
+
 
 /* ---------- procedural PBR CanvasTexture helpers ---------- */
 type TextureBundle = {

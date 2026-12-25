@@ -123,11 +123,12 @@ export default function AnatomyCutaway({
 
   const isMolar = k >= 6;
   const isPremolar = k === 4 || k === 5;
-  const crownW = isMolar ? 1.08 : isPremolar ? 0.84 : k === 3 ? 0.7 : 0.66;
-  const crownH = isMolar ? 0.98 : isPremolar ? 1.0 : k === 3 ? 1.06 : 1.02;
+  // Lathe radius (not width): keep the silhouette tooth-like, not a cup.
+  const crownW = isMolar ? 0.74 : isPremolar ? 0.58 : k === 3 ? 0.52 : 0.5;
+  const crownH = d.h;
   const worn = issue === "wear";
   const topH = worn ? crownH * 0.76 : crownH;
-  const rootLen = d.rl * 0.72;
+  const rootLen = d.rl * 0.62;
   const multiRoot = isMolar || (k === 4 && up);
   const rootSpread = multiRoot ? (isMolar ? 0.42 : 0.28) : 0;
 
@@ -136,12 +137,13 @@ export default function AnatomyCutaway({
     useMemo(() => {
       // Enamel outer silhouette (right side r >= 0, mirrored smoothly via Lathe + Shape)
       const cuspDip = isMolar || isPremolar ? (worn ? 0.02 : 0.16) : 0;
+      const topR = isMolar ? 0.86 : isPremolar ? 0.76 : k === 3 ? 0.5 : 0.6;
       const enamelOuter: [number, number][] = [
-        [crownW * 0.84, 0.0],
-        [crownW * 0.97, topH * 0.34],
-        [crownW * 1.0, topH * 0.68],
-        [crownW * (isMolar ? 0.88 : isPremolar ? 0.78 : 0.72), topH * 0.97],
-        [crownW * 0.4, topH - cuspDip * 0.75],
+        [crownW * 0.8, 0.0],
+        [crownW * 0.98, topH * 0.32],
+        [crownW * 1.0, topH * 0.6],
+        [crownW * topR, topH * 0.94],
+        [crownW * topR * 0.55, topH - cuspDip * 0.6],
         [0.01, topH - cuspDip],
       ];
 
@@ -159,17 +161,17 @@ export default function AnatomyCutaway({
 
       // Full symmetric 2D cutaway shapes for crisp cross-section faces on z = 0
       const enamelFacePts: [number, number][] = [
-        [-crownW * 0.84, 0],
-        [-crownW * 0.97, topH * 0.34],
-        [-crownW * 1.0, topH * 0.68],
-        [-crownW * (isMolar ? 0.88 : isPremolar ? 0.78 : 0.72), topH * 0.97],
-        [-crownW * 0.4, topH - cuspDip * 0.75],
+        [-crownW * 0.8, 0],
+        [-crownW * 0.98, topH * 0.32],
+        [-crownW * 1.0, topH * 0.6],
+        [-crownW * (isMolar ? 0.86 : isPremolar ? 0.76 : k === 3 ? 0.5 : 0.6), topH * 0.94],
+        [-crownW * 0.34, topH - cuspDip * 0.6],
         [0, topH - cuspDip],
-        [crownW * 0.4, topH - cuspDip * 0.75],
-        [crownW * (isMolar ? 0.88 : isPremolar ? 0.78 : 0.72), topH * 0.97],
-        [crownW * 1.0, topH * 0.68],
-        [crownW * 0.97, topH * 0.34],
-        [crownW * 0.84, 0],
+        [crownW * 0.34, topH - cuspDip * 0.6],
+        [crownW * (isMolar ? 0.86 : isPremolar ? 0.76 : k === 3 ? 0.5 : 0.6), topH * 0.94],
+        [crownW * 1.0, topH * 0.6],
+        [crownW * 0.98, topH * 0.32],
+        [crownW * 0.8, 0],
         [crownW * 0.72, 0.02],
         [crownW * 0.78, topH * 0.4],
         [crownW * 0.54, topH * 0.72],
@@ -422,14 +424,18 @@ export default function AnatomyCutaway({
   const gumInflamed = issue === "gum";
 
   const ghost = issue === "missing";
+  // Fill ~68% of frame height; upper teeth crown-down/root-up as in jaw.
+  const totalH = topH + rootLen + 0.55;
+  const isoScale = 6.5 / totalH;
+  const centreY = (topH - (rootLen + 0.55)) / 2;
   return (
     <group
-      scale={1.42}
-      position={[0, 0.38, 0]}
+      scale={isoScale}
+      position={[0, (up ? centreY : -centreY) * isoScale, 0]}
       rotation={[
         issue === "impact" ? 0.42 : 0,
         issue === "crowd" ? 0.55 : 0,
-        issue === "crowd" ? 0.12 : 0,
+        (up ? Math.PI : 0) + (issue === "crowd" ? 0.12 : 0),
       ]}
     >
       {/* 1. Alveolar Bone Socket (Optional) */}
