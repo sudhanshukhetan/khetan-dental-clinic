@@ -409,7 +409,6 @@ export default function AnatomyCutaway({
     { id: "enamel", label: "Enamel", anchor: [crownW * 0.9, topH * 0.8, 0.02], pos: [crownW * 1.34, topH * 0.92, 0.08], desc: LAYER_INFO.enamel.desc, color: "#FAF7F0" },
     { id: "dentin", label: "Dentin", anchor: [-crownW * 0.52, topH * 0.46, 0.02], pos: [-crownW * 1.32, topH * 0.66, 0.08], desc: LAYER_INFO.dentin.desc, color: "#DFBF75" },
     { id: "pulp", label: "Pulp", anchor: [0, topH * 0.26, 0.03], pos: [crownW * 1.32, topH * 0.3, 0.1], desc: LAYER_INFO.pulp.desc, color: "#C84B55" },
-    { id: "vessels", label: "Nerves & Vessels", anchor: [0, -rootLen * 0.55, 0.03], pos: [-crownW * 1.34, -rootLen * 0.52, 0.1], desc: LAYER_INFO.vessels.desc, color: "#EAB308" },
     { id: "cementum", label: "Cementum", anchor: [crownW * 0.5, -rootLen * 0.36, 0.02], pos: [crownW * 1.32, -rootLen * 0.3, 0.08], desc: LAYER_INFO.cementum.desc, color: "#E5D3AC" },
     ...(showSocket
       ? [
@@ -579,20 +578,7 @@ export default function AnatomyCutaway({
       ))}
 
       {/* 5. Arteries (Red), Veins (Blue) & Nerves (Yellow) */}
-      <mesh geometry={vessels.arteryMain}>
-        <meshPhysicalMaterial color="#B91C1C" roughness={0.3} clearcoat={0.8} clearcoatRoughness={0.2} />
-      </mesh>
-      <mesh geometry={vessels.veinMain}>
-        <meshPhysicalMaterial color="#1D4ED8" roughness={0.3} clearcoat={0.8} clearcoatRoughness={0.2} />
-      </mesh>
-      <mesh geometry={vessels.nerveMain}>
-        <meshPhysicalMaterial color="#CA8A04" roughness={0.36} clearcoat={0.6} clearcoatRoughness={0.3} />
-      </mesh>
-      {vessels.branchRight && (
-        <mesh geometry={vessels.branchRight}>
-          <meshPhysicalMaterial color="#B91C1C" roughness={0.3} clearcoat={0.8} clearcoatRoughness={0.2} />
-        </mesh>
-      )}
+      {/* v14: vessel sticks removed; pulp is one teardrop */}
       </group>
 
       {/* 6. Cross-Section Condition Overlays */}

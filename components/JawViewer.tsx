@@ -595,28 +595,10 @@ function InternalHealthyPulp({ k, up, d }: { k: number; up: boolean; d: ToothDim
   const mat = (
     <meshPhysicalMaterial color="#8E4A50" emissive="#4A242A" emissiveIntensity={0.08} roughness={0.5} transparent opacity={0.58} clearcoat={0.3} clearcoatRoughness={0.4} />
   );
-  // Chamber follows the crown: wide mesiodistally, thin labiolingually,
-  // elongated toward the neck so it merges with the canals (no ball).
-  const horns: [number, number][] =
-    k >= 6 ? [[-0.34, -0.34], [0.34, -0.34], [-0.34, 0.34], [0.34, 0.34]]
-    : k >= 4 ? [[0, -0.4], [0, 0.4]]
-    : [[-0.34, 0], [0.34, 0]]; // incisal corners for anterior teeth
+  // v14: single smooth tapered teardrop pulp (chamber merging into
+  // canals via buildPulpCanalGeometry profile) — no ball, no horns.
   return (
     <group>
-      <mesh position={[0, d.h * 0.62, 0]} scale={[d.w * 0.15, d.h * 0.3, d.d * 0.11]}>
-        <sphereGeometry args={[1, 28, 20]} />
-        {mat}
-      </mesh>
-      {horns.map(([hx, hz], i) => (
-        <mesh
-          key={`horn${i}`}
-          position={[hx * d.w * 0.46, d.h * 0.72, hz * d.d * 0.46]}
-          rotation={[hz * 0.7, 0, -hx * 0.7]}
-        >
-          <capsuleGeometry args={[d.w * 0.028, d.h * 0.2, 4, 10]} />
-          {mat}
-        </mesh>
-      ))}
       {canals.map((g, i) => (
         <mesh key={i} geometry={g}>
           {mat}
@@ -854,14 +836,17 @@ function ModelJaw({
       arches.lower.visible = archView !== "upper";
       arches.lower.rotation.x = (jawOpenDeg * Math.PI) / 180;
     }
-    // v10: no clipping planes — roots are compressed in the model and
-    // the domed gum envelope covers every apex, so no flat sliced disc
-    // or poking root tips.
-    Object.entries(teeth).forEach(([, t]) =>
-      t.meshes.forEach((m) => { m.material.clippingPlanes = null; })
+    // v14: original anatomical teeth/gingiva, presented as a cropped
+    // dental study model — clip roots/flange beyond the gum band in jaw
+    // view (full roots return in X-Ray Gums / Inspect / wide jaw-open).
+    const cropped = !xray && jawOpenDeg <= 8;
+    const upPlane = new THREE.Plane(new THREE.Vector3(0, -1, 0), 15 * clip.s);
+    const loPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 12 * clip.s);
+    Object.entries(teeth).forEach(([f, t]) =>
+      t.meshes.forEach((m) => { m.material.clippingPlanes = cropped ? [+f < 30 ? upPlane : loPlane] : null; })
     );
-    gums.forEach((m) => { m.material.clippingPlanes = null; });
-  }, [arches, archView, jawOpenDeg, teeth, gums]);
+    gums.forEach((m) => { m.material.clippingPlanes = cropped ? [/Upper/.test(m.name) ? upPlane : loPlane] : null; });
+  }, [arches, archView, jawOpenDeg, teeth, gums, xray, clip]);
 
   useEffect(() => {
     Object.entries(teeth).forEach(([f, t]) =>
@@ -965,56 +950,7 @@ function ModelTooth({
     });
     if (!found) return { mesh: null, size: new THREE.Vector3(1, 2, 1), quat: new THREE.Quaternion() };
     const geo = found.geometry.clone();
-    // v9 Inspect presentation reshape: source tooth11 is correctly the
-    // upper right central (8.9mm wide, incisal profile 8.2mm vs lateral
-    // 6.6mm), but its 26.4mm length with no neck constriction reads as
-    // a cone/bowling pin in isolation. Widen the crown, pinch the neck
-    // (CEJ at ~38% from the tip) and compress the root length so crown,
-    // neck and root read as distinct anatomical zones.
-    {
-      geo.computeBoundingBox();
-      const bbR = geo.boundingBox!;
-      const szR = bbR.getSize(new THREE.Vector3());
-      const ctR = bbR.getCenter(new THREE.Vector3());
-      const dirR = up ? 1 : -1;
-      const tipY = up ? bbR.min.y : bbR.max.y;
-      const cejY = tipY + dirR * szR.y * 0.38;
-      const posR = geo.attributes.position;
-      const ant = f % 10 <= 3;
-      for (let i = 0; i < posR.count; i++) {
-        const y = posR.getY(i);
-        const t = ((y - tipY) * dirR) / Math.max(szR.y, 1e-6);
-        const pinch = 1 - 0.2 * Math.exp(-(((t - 0.38) / 0.13) ** 2)); // v13 smooth neck, no enamel-cup step
-        const widen = ant && t < 0.38 ? 1 + 0.26 * (1 - t / 0.38) : 1; // v11 broad crown
-        // v13 root narrower than crown, tapering to a rounded apex
-        const rootT = Math.max(0, Math.min(1, (t - 0.38) / 0.62));
-        const taper = 1 - 0.42 * (rootT * rootT * (3 - 2 * rootT));
-        posR.setX(i, ctR.x + (posR.getX(i) - ctR.x) * pinch * widen * taper);
-        posR.setZ(i, ctR.z + (posR.getZ(i) - ctR.z) * pinch * (ant && t < 0.38 ? 1.06 : 1) * taper);
-        if (t > 0.38) posR.setY(i, cejY + (y - cejY) * (ant ? 0.62 : 0.8)); // v11 root ~ crown length (was stretched 1.75x teardrop)
-      }
-      geo.computeVertexNormals();
-    }
-    // Flatten the incisal edge of anterior teeth (source crowns taper
-    // to a rounded cone tip in isolation): soft-clamp vertices within
-    // 0.9mm of the tip toward the edge plane.
-    const kk = f % 10;
-    if (kk <= 2) {
-      geo.computeBoundingBox();
-      const bb0 = geo.boundingBox!;
-      const pos0 = geo.attributes.position;
-      for (let i = 0; i < pos0.count; i++) {
-        const y = pos0.getY(i);
-        if (up) {
-          const edge = bb0.min.y + 0.55;
-          if (y < edge) pos0.setY(i, bb0.min.y + 0.04 + (y - bb0.min.y) * 0.35);
-        } else {
-          const edge = bb0.max.y - 0.55;
-          if (y > edge) pos0.setY(i, bb0.max.y - 0.04 - (bb0.max.y - y) * 0.35);
-        }
-      }
-      geo.computeVertexNormals();
-    }
+    // v14: real anatomical mesh, no presentation reshape.
     geo.computeBoundingBox();
     const bb = geo.boundingBox!;
     const size = bb.getSize(new THREE.Vector3());
@@ -1064,10 +1000,7 @@ function ModelTooth({
 
   if (!mesh) return null;
   const scale = 6.4 / Math.max(size.y, 1e-6);
-  // Per-type mesiodistal aspect correction: source anterior crowns
-  // read as narrow cones in isolation (tooth11 8.9mm wide vs 26.4mm
-  // long); centrals widest.
-  const aspect = ({ 1: 1.22, 2: 1.14, 3: 1.06 } as Record<number, number>)[f % 10] ?? 1;
+  const aspect = 1; // v14 uniform scale, true proportions
   const d: ToothDim = {
     w: size.x * scale * aspect * 0.85,
     d: size.z * scale * 0.85,
@@ -1462,7 +1395,7 @@ export default function JawViewer() {
   const [issue, setIssue] = useState<string | null>(null);
   const [mode, setMode] = useState<"jaw" | "inspect">("jaw");
   const [inspectStyle, setInspectStyle] = useState<"cutaway" | "whole" | "xray">("cutaway");
-  const [showSocket, setShowSocket] = useState(true);
+  const [showSocket] = useState(false); // v14 no bone block/gum skirt
   const [showLabels, setShowLabels] = useState(false); // off by default: pins overlap the tooth
   const [jawOpenDeg, setJawOpenDeg] = useState(3);
   const [xray, setXray] = useState(false);
@@ -1682,13 +1615,6 @@ export default function JawViewer() {
                 </div>
                 {inspectStyle === "cutaway" && (
                   <>
-                    <button
-                      className="pill !py-1 !px-3 !text-[11px] !min-h-[32px]"
-                      aria-pressed={showSocket}
-                      onClick={() => setShowSocket((s) => !s)}
-                    >
-                      Gum &amp; Bone
-                    </button>
                     <button
                       className="pill !py-1 !px-3 !text-[11px] !min-h-[32px]"
                       aria-pressed={showLabels}

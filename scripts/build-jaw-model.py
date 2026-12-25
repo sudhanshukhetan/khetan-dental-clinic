@@ -235,7 +235,11 @@ def _posterior(v, z_front):
 
 
 def reshape_gums(parts, bite_y):
-    """v11: teeth shrunk 15% about crown-tip anchor and seated deeper
+    """v14: shipped GLB restored to original v6 BodyParts3D teeth/gingiva
+    positions (teeth untouched), gingiva flange trimmed smoothly in xz/y,
+    no synthetic envelope; viewer clips roots in jaw view. extras
+    modelVersion=v14, footer "Model v14".
+    v11: teeth shrunk 15% about crown-tip anchor and seated deeper
     (posterior lower molars extra), gum xz envelope expanded x1.14 upper /
     x1.18 lower with taller domed caps (top/bottom fall off toward edges,
     posterior ends rounded forward/inward) so every tooth vertex beyond
