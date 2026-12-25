@@ -420,17 +420,17 @@ export default function AnatomyCutaway({
   ]);
 
   const pins: LayerInfo[] = [
-    { id: "enamel", label: "Enamel", anchor: [crownW * 0.9, topH * 0.8, 0.02], pos: [crownW * 1.34, topH * 0.92, 0.08], desc: LAYER_INFO.enamel.desc, color: "#FAF7F0" },
-    { id: "dentin", label: "Dentin", anchor: [-crownW * 0.52, topH * 0.46, 0.02], pos: [-crownW * 1.32, topH * 0.66, 0.08], desc: LAYER_INFO.dentin.desc, color: "#DFBF75" },
-    { id: "pulp", label: "Pulp", anchor: [0, topH * 0.26, 0.03], pos: [crownW * 1.32, topH * 0.3, 0.1], desc: LAYER_INFO.pulp.desc, color: "#C84B55" },
-    { id: "cementum", label: "Cementum", anchor: [crownW * 0.62, -rootLen * 0.36, 0.02], pos: [crownW * 1.32, -rootLen * 0.3, 0.08], desc: LAYER_INFO.cementum.desc, color: "#E5D3AC" },
-    { id: "cej", label: "CEJ (Neck)", anchor: [-crownW * 0.78, 0, 0.02], pos: [-crownW * 1.38, topH * 0.18, 0.08], desc: LAYER_INFO.cej.desc, color: "#B68D40" },
-    { id: "pdl", label: "Periodontal Ligament", anchor: [-crownW * 0.7, -rootLen * 0.55, 0.02], pos: [-crownW * 1.42, -rootLen * 0.58, 0.08], desc: LAYER_INFO.pdl.desc, color: "#D9A0A8" },
+    { id: "enamel", label: "Enamel", anchor: [crownW * 0.82, topH * 0.8, 0.1], pos: [crownW * 1.18, topH * 0.92, 0.35], desc: LAYER_INFO.enamel.desc, color: "#FAF7F0" },
+    { id: "dentin", label: "Dentin", anchor: [-crownW * 0.52, topH * 0.46, 0.02], pos: [-crownW * 1.18, topH * 0.66, 0.35], desc: LAYER_INFO.dentin.desc, color: "#DFBF75" },
+    { id: "pulp", label: "Pulp", anchor: [0, topH * 0.26, 0.03], pos: [crownW * 1.18, topH * 0.3, 0.35], desc: LAYER_INFO.pulp.desc, color: "#C84B55" },
+    { id: "cementum", label: "Cementum", anchor: [crownW * 0.52, -rootLen * 0.36, 0.1], pos: [crownW * 1.18, -rootLen * 0.3, 0.35], desc: LAYER_INFO.cementum.desc, color: "#E5D3AC" },
+    { id: "cej", label: "CEJ (Neck)", anchor: [-crownW * 0.78, 0, 0.02], pos: [-crownW * 1.22, topH * 0.18, 0.35], desc: LAYER_INFO.cej.desc, color: "#B68D40" },
+    { id: "pdl", label: "Periodontal Ligament", anchor: [-crownW * 0.7, -rootLen * 0.55, 0.02], pos: [-crownW * 1.24, -rootLen * 0.58, 0.35], desc: LAYER_INFO.pdl.desc, color: "#D9A0A8" },
     ...(showSocket
       ? [
-          { id: "gingiva", label: "Gingiva (Gum)", anchor: [-crownW * 1.02, 0.04, 0.02] as [number, number, number], pos: [-crownW * 1.38, 0.2, 0.08] as [number, number, number], desc: LAYER_INFO.gingiva.desc, color: "#C96E78" },
-          { id: "bone", label: "Alveolar Bone", anchor: [crownW * 1.32, -rootLen * 0.7, 0.02] as [number, number, number], pos: [crownW * 1.42, -rootLen * 0.74, 0.08] as [number, number, number], desc: LAYER_INFO.bone.desc, color: "#EADCC3" },
-          { id: "apex", label: "Apical Foramen", anchor: [0, -rootLen - 0.02, 0.03] as [number, number, number], pos: [-crownW * 1.15, -rootLen - 0.18, 0.1] as [number, number, number], desc: LAYER_INFO.apex.desc, color: "#D62828" },
+          { id: "gingiva", label: "Gingiva (Gum)", anchor: [-crownW * 1.02, 0.04, 0.02] as [number, number, number], pos: [-crownW * 1.22, 0.2, 0.35] as [number, number, number], desc: LAYER_INFO.gingiva.desc, color: "#C96E78" },
+          { id: "bone", label: "Alveolar Bone", anchor: [crownW * 1.32, -rootLen * 0.7, 0.02] as [number, number, number], pos: [crownW * 1.24, -rootLen * 0.74, 0.35] as [number, number, number], desc: LAYER_INFO.bone.desc, color: "#EADCC3" },
+          { id: "apex", label: "Apical Foramen", anchor: [0, -rootLen - 0.02, 0.03] as [number, number, number], pos: [-crownW * 1.05, -rootLen - 0.18, 0.35] as [number, number, number], desc: LAYER_INFO.apex.desc, color: "#D62828" },
         ]
       : []),
   ];
@@ -691,7 +691,7 @@ export default function AnatomyCutaway({
                 <sphereGeometry args={[0.032, 12, 10]} />
                 <meshStandardMaterial color="#8C6924" emissive="#8C6924" emissiveIntensity={0.4} />
               </mesh>
-            <Html position={p.pos} center distanceFactor={13} zIndexRange={[20, 0]}>
+            <Html position={p.pos} center distanceFactor={11} zIndexRange={[20, 0]}>
               <div className="relative flex flex-col items-center">
                 <button
                   type="button"

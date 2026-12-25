@@ -1,12 +1,14 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
+import { usePathname } from "next/navigation";
 
 /**
  * Smile Saathi — instant AI teeth Q&A (English / Hindi / Assamese).
  *
- * Self-contained: drop <SmileSaathi /> anywhere (homepage Ask section today;
- * the /teeth page can mount it the same way). Talks only to the server route
+ * Self-contained: drop <SmileSaathi /> anywhere (homepage Ask section and
+ * /teeth today), or <SmileSaathiFloating /> for the homepage bottom-corner
+ * chat launcher. Talks only to the server route
  * /api/smile-saathi, which holds the Groq key and falls back to built-in
  * trilingual guidance when AI is off. Book CTA uses "/#book" so it also
  * works from pages other than the homepage.
@@ -196,6 +198,7 @@ export function SmileSaathi() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const resultHeadingRef = useRef<HTMLHeadingElement>(null);
+  const questionId = useId();
 
   // UI follows the chosen language; in auto mode it follows the answer's.
   const uiLang: Lang = choice === "auto" ? result?.language ?? "en" : choice;
@@ -277,11 +280,11 @@ export function SmileSaathi() {
         </fieldset>
 
         <div>
-          <label htmlFor="smile-saathi-question" className="sr-only">
+          <label htmlFor={questionId} className="sr-only">
             {ui.placeholder}
           </label>
           <textarea
-            id="smile-saathi-question"
+            id={questionId}
             className="inp"
             rows={3}
             maxLength={MAX_CHARS}
@@ -424,3 +427,256 @@ export function SmileSaathi() {
 }
 
 export default SmileSaathi;
+
+/**
+ * Meta-AI-style floating AI button (side/bottom-side, always visible while
+ * scrolling, site-wide except /admin). Tapping opens a separate overlay
+ * chat sheet overlapping the page: backdrop, chat bubbles, input pinned
+ * at the bottom, close/minimize. Inline Ask/teeth sections remain.
+ */
+type ChatMsg =
+  | { role: "user"; text: string }
+  | { role: "saathi"; text: string; result?: SmileSaathiResult };
+
+export function SmileSaathiFloating() {
+  const pathname = usePathname();
+  const [open, setOpen] = useState(false);
+  const [choice, setChoice] = useState<LangChoice>("auto");
+  const [input, setInput] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [msgs, setMsgs] = useState<ChatMsg[]>([
+    {
+      role: "saathi",
+      text: "Namaste! Main Smile Saathi hoon. Apne daant ki takleef ya sawal likhiye — English, हिन्दी ya অসমীয়া mein. / Ask me about your teeth in English, Hindi or Assamese.",
+    },
+  ]);
+  const launcherRef = useRef<HTMLButtonElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const panelId = useId();
+
+  useEffect(() => {
+    if (!open) return;
+    inputRef.current?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setOpen(false);
+        launcherRef.current?.focus();
+      }
+    };
+    document.addEventListener("keydown", onKey);
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [open]);
+
+  useEffect(() => {
+    scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
+  }, [msgs, busy, open]);
+
+  if (pathname?.startsWith("/admin")) return null;
+
+  async function send(text?: string) {
+    const q = (text ?? input).trim();
+    if (q.length < 3 || busy) return;
+    setInput("");
+    setMsgs((m) => [...m, { role: "user", text: q }]);
+    setBusy(true);
+    try {
+      const res = await fetch("/api/smile-saathi", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ question: q, language: choice }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data || typeof data.summary !== "string") {
+        setMsgs((m) => [
+          ...m,
+          { role: "saathi", text: typeof data?.error === "string" ? data.error : UI.en.failed },
+        ]);
+        return;
+      }
+      const r = data as SmileSaathiResult;
+      setMsgs((m) => [...m, { role: "saathi", text: r.summary, result: r }]);
+    } catch {
+      setMsgs((m) => [...m, { role: "saathi", text: UI.en.failed }]);
+    } finally {
+      setBusy(false);
+      inputRef.current?.focus();
+    }
+  }
+
+  const close = () => {
+    setOpen(false);
+    launcherRef.current?.focus();
+  };
+
+  return (
+    <>
+      {open && (
+        <div className="fixed inset-0 z-[60]" role="dialog" aria-modal="true" aria-label="Smile Saathi AI chat">
+          <button
+            type="button"
+            aria-label="Close Smile Saathi chat"
+            onClick={close}
+            className="absolute inset-0 bg-ink/45 backdrop-blur-[2px] cursor-default"
+          />
+          <div
+            id={panelId}
+            className="absolute inset-x-0 bottom-0 top-[6dvh] sm:inset-x-auto sm:right-4 sm:top-[4dvh] sm:bottom-4 sm:w-[26rem] flex flex-col overflow-hidden rounded-t-3xl sm:rounded-3xl bg-cream shadow-2xl ring-1 ring-line"
+          >
+            {/* Header */}
+            <div className="flex items-center gap-3 bg-brass px-4 py-3 text-white">
+              <span className="inline-flex size-10 items-center justify-center rounded-full bg-white/20" aria-hidden>
+                <svg viewBox="0 0 24 24" className="size-6 fill-current" focusable="false">
+                  <path d="M12 3.2c-1.1-1-2.6-1.5-4.1-1.3C5 2.3 3.4 4.4 3.7 7c.2 1.9 1 3.4 1.4 5.2.4 1.9.6 4 .9 6 .2 1.2.5 2.6 1.7 2.7 1.5.1 1.7-1.7 2.1-3 .3-1 .7-2.3 2.2-2.3s1.9 1.3 2.2 2.3c.4 1.3.6 3.1 2.1 3 1.2-.1 1.5-1.5 1.7-2.7.3-2 .5-4.1.9-6 .4-1.8 1.2-3.3 1.4-5.2.3-2.6-1.3-4.7-4.2-5.1-1.5-.2-3 .3-4.1 1.3Z" />
+                </svg>
+              </span>
+              <div className="min-w-0 flex-1 leading-tight">
+                <p className="font-semibold">Smile Saathi AI</p>
+                <p className="text-[11px] opacity-90">EN / हिन्दी / অসমীয়া · general info, not a diagnosis</p>
+              </div>
+              <button type="button" onClick={close} aria-label="Minimize Smile Saathi chat"
+                className="inline-flex size-9 items-center justify-center rounded-full bg-white/15 text-lg leading-none hover:bg-white/25 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white">–</button>
+              <button type="button" onClick={close} aria-label="Close Smile Saathi chat"
+                className="inline-flex size-9 items-center justify-center rounded-full bg-white/15 text-lg leading-none hover:bg-white/25 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white">×</button>
+            </div>
+
+            {/* Language chips */}
+            <div className="flex gap-1.5 px-3 pt-2.5" role="group" aria-label="Language">
+              {LANG_OPTIONS.map((opt) => (
+                <button key={opt.value} type="button" aria-pressed={choice === opt.value}
+                  onClick={() => setChoice(opt.value)}
+                  className={`rounded-full px-3 py-1 text-[11px] font-medium border transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-brass ${choice === opt.value ? "bg-brass text-white border-brass" : "bg-white text-ink/80 border-line hover:border-brass"}`}>
+                  {opt.label(UI.en)}
+                </button>
+              ))}
+            </div>
+
+            {/* Chat bubbles */}
+            <div ref={scrollRef} className="flex-1 overflow-y-auto overscroll-contain px-3 py-3 space-y-2.5" aria-live="polite">
+              {msgs.map((m, i) =>
+                m.role === "user" ? (
+                  <div key={i} className="flex justify-end">
+                    <p className="max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-br-md bg-brass px-3.5 py-2.5 text-sm text-white shadow-sm">{m.text}</p>
+                  </div>
+                ) : (
+                  <div key={i} className="flex justify-start">
+                    <div className="max-w-[88%] rounded-2xl rounded-bl-md bg-white px-3.5 py-2.5 text-sm text-ink shadow-sm ring-1 ring-line">
+                      <p className="whitespace-pre-wrap leading-relaxed">{m.text}</p>
+                      {m.result && (
+                        <div className="mt-2.5 space-y-2.5">
+                          <p className={`rounded-lg border px-2.5 py-1.5 text-xs font-medium ${URGENCY_STYLES[m.result.urgency]}`}>
+                            {UI[m.result.language].urgency[m.result.urgency]} — {m.result.urgencyNote}
+                          </p>
+                          {m.result.possibleCauses.length > 0 && (
+                            <div>
+                              <p className="text-[11px] font-semibold uppercase tracking-wide text-brass-dark">{UI[m.result.language].possibleCauses}</p>
+                              <ul className="list-disc pl-4 text-[13px] space-y-0.5">{m.result.possibleCauses.map((c, j) => <li key={j}>{c}</li>)}</ul>
+                            </div>
+                          )}
+                          {m.result.homeCare.length > 0 && (
+                            <div>
+                              <p className="text-[11px] font-semibold uppercase tracking-wide text-brass-dark">{UI[m.result.language].homeCare}</p>
+                              <ul className="list-disc pl-4 text-[13px] space-y-0.5">{m.result.homeCare.map((c, j) => <li key={j}>{c}</li>)}</ul>
+                            </div>
+                          )}
+                          <p className="text-[13px] leading-relaxed">{m.result.seeDentist}</p>
+                          {m.result.redFlags.length > 0 && (
+                            <div className="rounded-lg border border-red-300/70 bg-red-50/60 px-2.5 py-2">
+                              <p className="text-[11px] font-semibold uppercase tracking-wide text-red-900">{UI[m.result.language].redFlags}</p>
+                              <ul className="list-disc pl-4 text-[13px] space-y-0.5 text-red-950">{m.result.redFlags.map((c, j) => <li key={j}>{c}</li>)}</ul>
+                            </div>
+                          )}
+                          <p className="text-[11px] text-ink/65">{m.result.disclaimer}</p>
+                          <div className="flex gap-2 flex-wrap pt-0.5">
+                            <a href="/#book" onClick={close} className="cta !min-h-[38px] !px-3.5 !py-1.5 !text-xs">{UI[m.result.language].book}</a>
+                            <a href={`https://wa.me/${WHATSAPP_NUMBER}`} target="_blank" rel="noopener noreferrer" className="pill !min-h-[38px] !px-3.5 !py-1.5 !text-xs">{UI[m.result.language].whatsapp}</a>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )
+              )}
+              {busy && (
+                <div className="flex justify-start" role="status">
+                  <p className="rounded-2xl rounded-bl-md bg-white px-3.5 py-2.5 text-sm text-ink/70 shadow-sm ring-1 ring-line">
+                    <span className="inline-flex gap-1" aria-hidden>
+                      <span className="size-1.5 rounded-full bg-brass animate-bounce" />
+                      <span className="size-1.5 rounded-full bg-brass animate-bounce [animation-delay:120ms]" />
+                      <span className="size-1.5 rounded-full bg-brass animate-bounce [animation-delay:240ms]" />
+                    </span>{" "}
+                    Thinking…
+                  </p>
+                </div>
+              )}
+              {msgs.length === 1 && (
+                <div className="flex flex-wrap gap-1.5 pt-1">
+                  {UI.en.examples.map((ex) => (
+                    <button key={ex} type="button" onClick={() => send(ex)}
+                      className="rounded-full border border-line bg-white px-3 py-1.5 text-[11px] text-ink/85 text-left hover:border-brass hover:text-brass-dark focus-visible:outline focus-visible:outline-2 focus-visible:outline-brass">
+                      {ex}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Input pinned at bottom */}
+            <form
+              className="border-t border-line bg-white px-3 py-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))]"
+              onSubmit={(e) => { e.preventDefault(); send(); }}
+            >
+              <div className="flex items-end gap-2">
+                <label htmlFor={`${panelId}-input`} className="sr-only">Ask Smile Saathi about your teeth</label>
+                <textarea
+                  id={`${panelId}-input`}
+                  ref={inputRef}
+                  rows={1}
+                  maxLength={MAX_CHARS}
+                  value={input}
+                  onChange={(e) => setInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); }
+                  }}
+                  placeholder="Ask about your teeth… / daant me dard hai…"
+                  className="inp !rounded-2xl max-h-28 resize-none !py-2.5"
+                />
+                <button type="submit" disabled={busy || input.trim().length < 3} aria-label="Send question to Smile Saathi"
+                  className="cta !min-h-[44px] !px-4 shrink-0 disabled:opacity-50">
+                  Send
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Floating AI button — side/bottom-side, above sticky mobile Book bar */}
+      <button
+        ref={launcherRef}
+        type="button"
+        aria-expanded={open}
+        aria-haspopup="dialog"
+        aria-label="Open Smile Saathi AI chat"
+        onClick={() => setOpen(true)}
+        className="fixed right-3 sm:right-5 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] md:bottom-6 z-50 inline-flex min-h-[54px] items-center gap-2.5 rounded-full bg-brass py-2.5 pl-4 pr-5 text-left text-white shadow-xl ring-1 ring-brass-dark/30 transition hover:bg-brass-dark active:scale-[0.98] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brass"
+      >
+        <span className="relative inline-flex" aria-hidden>
+          <svg viewBox="0 0 24 24" className="size-6 fill-current" focusable="false">
+            <path d="M12 3.2c-1.1-1-2.6-1.5-4.1-1.3C5 2.3 3.4 4.4 3.7 7c.2 1.9 1 3.4 1.4 5.2.4 1.9.6 4 .9 6 .2 1.2.5 2.6 1.7 2.7 1.5.1 1.7-1.7 2.1-3 .3-1 .7-2.3 2.2-2.3s1.9 1.3 2.2 2.3c.4 1.3.6 3.1 2.1 3 1.2-.1 1.5-1.5 1.7-2.7.3-2 .5-4.1.9-6 .4-1.8 1.2-3.3 1.4-5.2.3-2.6-1.3-4.7-4.2-5.1-1.5-.2-3 .3-4.1 1.3Z" />
+          </svg>
+          <span className="absolute -right-1 -top-1 size-2.5 rounded-full bg-emerald-400 ring-2 ring-brass" />
+        </span>
+        <span className="leading-tight">
+          <span className="block text-sm font-semibold">Smile Saathi AI</span>
+          <span className="block text-[11px] opacity-90">Ask about your teeth</span>
+        </span>
+      </button>
+    </>
+  );
+}

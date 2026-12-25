@@ -468,7 +468,7 @@ function AnatomicalTooth({
         {...hoverHandlers}
       >
         <meshPhysicalMaterial
-          color={xrayEnamel ? "#EAF4FF" : enamelTint}
+          color={xrayEnamel ? "#F4F4F4" : enamelTint}
           vertexColors={!fx.stain && !fx.dead}
           map={enamelMap ?? null}
           bumpMap={tex?.enamelBump ?? null}
@@ -497,7 +497,7 @@ function AnatomicalTooth({
           transparent={isTranslucent}
           opacity={effectiveOpacity}
           depthWrite={!isTranslucent || effectiveOpacity > 0.7}
-          emissive={xrayEnamel ? "#8FB4CC" : sel && !isolated ? "#C98A1B" : hovered ? "#8A6A2F" : "#000000"}
+          emissive={xrayEnamel ? "#9A9A9A" : sel && !isolated ? "#C98A1B" : hovered ? "#8A6A2F" : "#000000"}
           emissiveIntensity={xrayEnamel ? 0.38 : sel && !isolated ? 0.2 : hovered ? 0.1 : 0}
         />
       </mesh>
@@ -900,7 +900,7 @@ function ModelJaw({
     if (arches.upper) arches.upper.visible = archView !== "lower";
     if (arches.lower) {
       arches.lower.visible = archView !== "upper";
-      arches.lower.rotation.x = (jawOpenDeg * Math.PI) / 180;
+      arches.lower.rotation.x = (Math.max(0, jawOpenDeg - 3) * Math.PI) / 180; // v18: 3deg slider = closed bite
     }
   }, [arches, archView, jawOpenDeg]);
 
@@ -910,7 +910,7 @@ function ModelJaw({
   // opening the jaw never clips the lower crowns.
   const clipPlanes = useMemo(() => {
     const upPlane = new THREE.Plane(new THREE.Vector3(0, -1, 0), 17 * clip.s);
-    const rad = (jawOpenDeg * Math.PI) / 180;
+    const rad = (Math.max(0, jawOpenDeg - 3) * Math.PI) / 180;
     const pivotWorld = new THREE.Vector3(
       (clip.pivot.x - clip.ctrX) * clip.s,
       clip.pivot.y * clip.s,
@@ -935,11 +935,11 @@ function ModelJaw({
       t.meshes.forEach((m) => {
         const s = +f === sel;
         const fx = s && issue ? MOD[issue] ?? {} : {};
-        m.material.emissive?.set(xray ? "#8FB4CC" : s ? "#B68D40" : "#000000");
+        m.material.emissive?.set(xray ? "#9A9A9A" : s ? "#B68D40" : "#000000");
         if (m.material.emissiveIntensity !== undefined)
           m.material.emissiveIntensity = xray ? (s ? 0.5 : 0.34) : s ? 0.55 : 0;
         if (m.material.color) {
-          if (xray) m.material.color.set(s ? "#FFFFFF" : "#EAF4FF");
+          if (xray) m.material.color.set(s ? "#FFFFFF" : "#F4F4F4");
           else if (s && issue === "disc") m.material.color.set("#D8C49A");
           else if (s && issue === "trauma") m.material.color.set("#B9AFA4");
           else if (s) m.material.color.set("#F3D9A4");
@@ -955,7 +955,7 @@ function ModelJaw({
     gums.forEach((m) => {
       m.material.transparent = xray;
       m.material.opacity = xray ? 0.07 : 1;
-      m.material.color?.set(xray ? "#7FA3B8" : "#FFFFFF");
+      m.material.color?.set(xray ? "#6E6E6E" : "#FFFFFF");
       m.material.depthWrite = !xray;
       m.renderOrder = xray ? 3 : 0;
       m.material.needsUpdate = true;
@@ -967,7 +967,7 @@ function ModelJaw({
     clip.pivot.y * clip.s,
     (clip.pivot.z - clip.ctrZ) * clip.s
   );
-  const jawRad = (jawOpenDeg * Math.PI) / 180;
+  const jawRad = (Math.max(0, jawOpenDeg - 3) * Math.PI) / 180;
   const followArch = (node: React.ReactNode, up: boolean, key?: string) =>
     up ? (
       <React.Fragment key={key}>{node}</React.Fragment>
@@ -1092,12 +1092,12 @@ function ModelTooth({
         a = aNeck + (a - aNeck) * 0.62; // root compress
       } else {
         const t = Math.min(1, (a - aNeck) / Math.max(aTip - aNeck, 1e-6));
-        const widen = 1 + 0.06 * t * t; // crown widen slightly
+        const widen = 1 + (k <= 3 ? 0.14 : 0.06) * t * t; // v18 flat blade crown (anteriors)
         x *= widen;
-        z *= 1 + 0.04 * t * t;
-        const flatBand = L * 0.06;
+        z *= 1 + (k <= 3 ? -0.1 : 0.04) * t * t; // blade-thin front-to-back
+        const flatBand = L * (k <= 3 ? 0.1 : 0.06);
         if (a > aTip - flatBand) {
-          const flat = k <= 3 ? 0.38 : k <= 5 ? 0.18 : 0.08;
+          const flat = k <= 3 ? 0.72 : k <= 5 ? 0.3 : 0.1; // v18 crisp flat incisal edge
           a -= (a - (aTip - flatBand)) * flat; // mild incisal flatten
         }
       }
@@ -1152,10 +1152,10 @@ function ModelTooth({
     if (m.color) {
       if (issue === "disc") m.color.set("#D8C49A");
       else if (issue === "trauma") m.color.set("#B9AFA4");
-      else if (xray) m.color.set("#EAF4FF");
+      else if (xray) m.color.set("#F4F4F4");
       else m.color.set("#F6ECD8");
     }
-    m.emissive?.set(xray ? "#8FB4CC" : "#000000");
+    m.emissive?.set(xray ? "#9A9A9A" : "#000000");
     if (m.emissiveIntensity !== undefined) m.emissiveIntensity = xray ? 0.42 : 0;
     m.needsUpdate = true;
   }, [mesh, issue, xray]);
@@ -1298,7 +1298,7 @@ function Scene({
   positionsRef?: React.MutableRefObject<Record<number, THREE.Vector3>>;
 }) {
   const effectiveXray = xray || (!!issue && DEEP_ISSUES.has(issue));
-  const jawRad = (jawOpenDeg * Math.PI) / 180;
+  const jawRad = (Math.max(0, jawOpenDeg - 3) * Math.PI) / 180;
 
   return (
     <>
@@ -1660,7 +1660,7 @@ export default function JawViewer() {
   const resetView = (targetMode = mode) => {
     if (targetMode === "inspect") {
       setExplode(0);
-      setShowLabels(false);
+      setShowLabels(true); // v18 education labels always visible
       setCameraGoal({
         pos: new THREE.Vector3(0, 0.8, 13.8),
         target: new THREE.Vector3(0, -0.1, 0),
@@ -1706,11 +1706,11 @@ export default function JawViewer() {
   // Labels say what you will see: "Upper teeth" looks up at the upper
   // occlusal surfaces, "Lower teeth" looks down at the lower ones.
   const jawPresets: { label: string; pos: [number, number, number]; target?: [number, number, number] }[] = [
-    { label: "Front", pos: [0, 1.8, 12.6], target: [0, 0, 0.1] },
+    { label: "Front", pos: [0, 1.8, 13.4], target: [0, 0, 0.1] },
     { label: "Upper teeth", pos: [0, -10.5, 10.5], target: [0, 1.0, -0.2] },
     { label: "Lower teeth", pos: [0, 10.5, 10.5], target: [0, -1.0, -0.2] },
-    { label: "Left", pos: [-10.6, 1.8, 7.2], target: [0, 0, 0] },
-    { label: "Right", pos: [10.6, 1.8, 7.2], target: [0, 0, 0] },
+    { label: "Left", pos: [-13.8, 2.4, 9.4], target: [0, 0, -0.4] },
+    { label: "Right", pos: [13.8, 2.4, 9.4], target: [0, 0, -0.4] },
   ];
 
   const inspectPresets: { label: string; pos: [number, number, number] }[] = [
@@ -1838,7 +1838,7 @@ export default function JawViewer() {
           }`}
           style={{
             background: radiograph
-              ? "radial-gradient(circle at 50% 38%, #16263A 0%, #0B1420 55%, #05090F 100%)"
+              ? "radial-gradient(circle at 50% 38%, #2A2A2A 0%, #141414 55%, #050505 100%)"
               : mode === "inspect"
                 ? "radial-gradient(circle at 50% 35%, #E7F0ED, #FAF8F4 78%)"
                 : "radial-gradient(circle at 50% 28%, #DCEAE6, #FAF8F4 76%)",
@@ -1846,7 +1846,7 @@ export default function JawViewer() {
         >
           {/* Floating context badge */}
           <div className="pointer-events-none absolute left-3 top-3 z-10 flex flex-wrap gap-1.5">
-            <span className={`rounded-full backdrop-blur px-3 py-1 text-[11px] font-medium shadow-sm border ${radiograph ? "bg-slate-900/80 text-slate-100 border-slate-700" : "bg-white/85 text-ink border-line"}`}>
+            <span className={`rounded-full backdrop-blur px-3 py-1 text-[11px] font-medium shadow-sm border ${radiograph ? "bg-neutral-900/85 text-neutral-100 border-neutral-700" : "bg-white/85 text-ink border-line"}`}>
               {radiograph ? "X-Ray · " : ""}
               {mode === "inspect" && sel
                 ? `Inspecting Tooth ${sel} · ${TYPE[sel % 10].n}`

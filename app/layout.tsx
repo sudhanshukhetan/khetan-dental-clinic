@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import { SITE_URL, CLINIC_NAME, siteJsonLdGraph } from "@/lib/seo";
+import { SmileSaathiFloating } from "@/components/SmileSaathi";
 
 export const viewport: Viewport = {
   width: "device-width",
@@ -104,6 +105,9 @@ export default function RootLayout({
       </head>
       <body className="bg-cream text-ink font-sans antialiased min-h-screen overflow-x-hidden">
         {children}
+        {/* Smile Saathi AI: fixed bottom-corner launcher, always visible
+            while scrolling (above the mobile Book bar; hidden in /admin). */}
+        <SmileSaathiFloating />
       </body>
     </html>
   );
