@@ -13,6 +13,10 @@ import {
   signInWithGoogle,
 } from "@/lib/firebase";
 import { onAuthStateChanged, signOut, type User } from "firebase/auth";
+import { mergeSlotsForDate } from "@/lib/schedule";
+import { SERVICES } from "@/lib/data";
+import { validateIndianPhone } from "@/lib/phone";
+import { formatDateIN, formatTime12h } from "@/lib/format";
 import {
   type Row,
   subscribeCollection,
@@ -23,6 +27,14 @@ import {
   toggleSlotOpen,
   removeSlot,
   updateAppointment,
+  setAppointmentStatus,
+  registerWalkIn,
+  subscribeOpenSlotsForDate,
+  SCHEDULE_START,
+  SCHEDULE_END,
+  SCHEDULE_TIMES,
+  TOTAL_GENERATED_SLOTS,
+  isGeneratedDate,
   addMedicine,
   updateMedicine,
   seedDefaultServices,
@@ -223,6 +235,7 @@ function Dash({
 }) {
   const tabs = [
     "Appointments",
+    "Walk-ins",
     "Slots",
     "Queries & Services",
     "Medicines",
@@ -270,6 +283,7 @@ function Dash({
       </div>
 
       {t === "Appointments" && <Appts />}
+      {t === "Walk-ins" && <WalkIns />}
       {t === "Slots" && <Slots />}
       {t === "Queries & Services" && <SvcQ />}
       {t === "Medicines" && <Meds />}
@@ -278,8 +292,273 @@ function Dash({
   );
 }
 
+
+function currentHalfHour(): string {
+  const now = new Date();
+  const mins = now.getHours() * 60 + now.getMinutes();
+  const floored = Math.max(10 * 60, Math.min(18 * 60 + 30, Math.floor(mins / 30) * 30));
+  return `${String(Math.floor(floored / 60)).padStart(2, "0")}:${String(floored % 60).padStart(2, "0")}`;
+}
+
+function WalkIns() {
+  const { rows: appts, error } = useCol("appointments", "createdAt");
+  const today = getLocalTodayISO();
+  const [f, setF] = useState({
+    name: "", phone: "", age: "", gender: "", service: SERVICES[0][0],
+    notes: "", doctor: "Dr. Prachi Khetan", amountPaid: "",
+    time: currentHalfHour(), occupySlot: true,
+  });
+  const [todaySlots, setTodaySlots] = useState<any[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState("");
+  const [errs, setErrs] = useState<{ name?: string; phone?: string }>({});
+  const [q, setQ] = useState("");
+
+  useEffect(() => subscribeOpenSlotsForDate(today, setTodaySlots), [today]);
+
+  const nextFree = todaySlots.find(
+    (s) => s.state === "open" && s.time >= currentHalfHour()
+  );
+  const chosen = todaySlots.find((s) => s.time === f.time);
+  const chosenTaken = f.occupySlot && chosen && chosen.state !== "open";
+
+  const todays = appts
+    .filter((x) => x.source === "walk-in" && x.date === today)
+    .sort((a, b) => (a.token ?? 0) - (b.token ?? 0));
+  const queue = todays.filter((x) =>
+    `${x.name ?? ""} ${x.phone ?? ""}`.toLowerCase().includes(q.toLowerCase())
+  );
+  const history = q.replace(/\D/g, "").length >= 10
+    ? appts.filter((x) => x.phone === q.replace(/\D/g, "").slice(-10) && x.date !== today)
+    : [];
+
+  async function submit(allowOverbook = false) {
+    const phoneCheck = validateIndianPhone(f.phone);
+    const next: typeof errs = {};
+    if (!f.name.trim()) next.name = "Enter patient name.";
+    if (phoneCheck.status !== "valid") next.phone = phoneCheck.message || "Enter a valid 10-digit mobile.";
+    setErrs(next);
+    if (Object.keys(next).length) return;
+    setBusy(true);
+    setMsg("");
+    try {
+      const res = await registerWalkIn({
+        name: f.name, phone: f.phone, age: f.age, gender: f.gender,
+        service: f.service, notes: f.notes, doctor: f.doctor,
+        amountPaid: f.amountPaid, date: today, time: f.time,
+        occupySlot: f.occupySlot, allowOverbook,
+      });
+      setMsg(
+        `Registered ✓ Token #${res.token} — ${f.name.trim()} (${formatTime12h(f.time)})` +
+          (res.slotHeld ? " · slot occupied" : res.overbook ? " · waiting (overbook)" : " · waiting list")
+      );
+      setF((prev) => ({ ...prev, name: "", phone: "", age: "", gender: "", notes: "", amountPaid: "" }));
+    } catch (err: any) {
+      if (err?.message === "slot_taken") {
+        setMsg(
+          `Slot ${formatTime12h(f.time)} is already booked. ` +
+            (nextFree ? `Next free slot is ${formatTime12h(nextFree.time)}. ` : "") +
+            "Use \u201CRegister as waiting (overbook)\u201D only if the doctor agrees."
+        );
+      } else {
+        setMsg(friendlyFirestoreError(err, "Could not register walk-in."));
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const act = (x: Row, status: string) =>
+    setAppointmentStatus(x.id, status)
+      .then(() =>
+        setMsg(
+          status === "Cancelled"
+            ? `Token #${x.token} cancelled${x.slotHeld ? " — slot reopened" : ""}.`
+            : `Token #${x.token} → ${status}.`
+        )
+      )
+      .catch((e) => setMsg(friendlyFirestoreError(e)));
+
+  const printSummary = (x: Row) => {
+    const w = window.open("", "_blank", "width=420,height=600");
+    if (!w) return;
+    w.document.write(
+      `<title>Khetan Dental Care — Token #${x.token}</title>` +
+        `<div style="font-family:sans-serif;padding:24px">` +
+        `<h2>Khetan Dental Care, Raha</h2>` +
+        `<p><b>Token #${x.token}</b> · ${formatDateIN(x.date)} · ${formatTime12h(x.time)}</p>` +
+        `<p>${x.name} · ${x.phone}</p><p>${x.service}</p>` +
+        (x.amountPaid ? `<p>Paid: ${x.amountPaid}</p>` : "") +
+        `<p>Status: ${x.status}</p></div>`
+    );
+    w.document.close();
+    w.print();
+  };
+
+  return (
+    <div className="space-y-4">
+      <form
+        className="card p-4 sm:p-5 grid gap-3.5"
+        noValidate
+        onSubmit={(e) => { e.preventDefault(); submit(false); }}
+      >
+        <h2 className="font-display text-xl font-semibold">Walk-in patient registration</h2>
+        <div className="grid sm:grid-cols-2 gap-3.5">
+          <div>
+            <label htmlFor="wi-name" className="block text-xs font-medium text-ink/80 mb-1">Patient name *</label>
+            <input id="wi-name" className={`inp ${errs.name ? "border-red-500" : ""}`} value={f.name}
+              onChange={(e) => setF({ ...f, name: e.target.value })} placeholder="Full name" maxLength={80} />
+            {errs.name && <p role="alert" className="mt-1 text-xs text-red-600">{errs.name}</p>}
+          </div>
+          <div>
+            <label htmlFor="wi-phone" className="block text-xs font-medium text-ink/80 mb-1">Mobile (10-digit) *</label>
+            <input id="wi-phone" className={`inp ${errs.phone ? "border-red-500" : ""}`} value={f.phone}
+              inputMode="tel" onChange={(e) => setF({ ...f, phone: e.target.value })} placeholder="e.g. 93876 01866" />
+            {errs.phone && <p role="alert" className="mt-1 text-xs text-red-600">{errs.phone}</p>}
+          </div>
+          <div className="grid grid-cols-2 gap-3.5">
+            <div>
+              <label htmlFor="wi-age" className="block text-xs font-medium text-ink/80 mb-1">Age</label>
+              <input id="wi-age" className="inp" value={f.age} inputMode="numeric"
+                onChange={(e) => setF({ ...f, age: e.target.value })} placeholder="Years" />
+            </div>
+            <div>
+              <label htmlFor="wi-gender" className="block text-xs font-medium text-ink/80 mb-1">Gender</label>
+              <select id="wi-gender" className="inp" value={f.gender}
+                onChange={(e) => setF({ ...f, gender: e.target.value })}>
+                <option value="">—</option><option>Female</option><option>Male</option><option>Other</option>
+              </select>
+            </div>
+          </div>
+          <div>
+            <label htmlFor="wi-service" className="block text-xs font-medium text-ink/80 mb-1">Treatment</label>
+            <select id="wi-service" className="inp" value={f.service}
+              onChange={(e) => setF({ ...f, service: e.target.value })}>
+              {SERVICES.map(([n]) => <option key={n} value={n}>{n}</option>)}
+            </select>
+          </div>
+          <div>
+            <label htmlFor="wi-notes" className="block text-xs font-medium text-ink/80 mb-1">Chief complaint / notes</label>
+            <input id="wi-notes" className="inp" value={f.notes} maxLength={500}
+              onChange={(e) => setF({ ...f, notes: e.target.value })} placeholder="e.g. Pain lower right tooth" />
+          </div>
+          <div className="grid grid-cols-2 gap-3.5">
+            <div>
+              <label htmlFor="wi-doctor" className="block text-xs font-medium text-ink/80 mb-1">Doctor</label>
+              <input id="wi-doctor" className="inp" value={f.doctor}
+                onChange={(e) => setF({ ...f, doctor: e.target.value })} />
+            </div>
+            <div>
+              <label htmlFor="wi-paid" className="block text-xs font-medium text-ink/80 mb-1">Amount paid (optional)</label>
+              <input id="wi-paid" className="inp" value={f.amountPaid}
+                onChange={(e) => setF({ ...f, amountPaid: e.target.value })} placeholder="₹" />
+            </div>
+          </div>
+          <div>
+            <label htmlFor="wi-time" className="block text-xs font-medium text-ink/80 mb-1">
+              Slot time (today, {formatDateIN(today)})
+            </label>
+            <input id="wi-time" type="time" step={1800} className="inp" value={f.time}
+              onChange={(e) => setF({ ...f, time: e.target.value })} />
+          </div>
+          <label className="text-sm flex gap-2 items-center cursor-pointer self-end pb-2">
+            <input type="checkbox" className="size-5 accent-[#B68D40]" checked={f.occupySlot}
+              onChange={(e) => setF({ ...f, occupySlot: e.target.checked })} />
+            Occupy this slot (block online booking)
+          </label>
+        </div>
+        {chosenTaken && (
+          <p role="alert" className="text-xs rounded-xl bg-amber-50 border border-amber-200 text-amber-900 px-3.5 py-2">
+            {formatTime12h(f.time)} is already {chosen.state}.
+            {nextFree && <> Next free slot: <b>{formatTime12h(nextFree.time)}</b>.</>}
+          </p>
+        )}
+        <div className="flex gap-2 flex-wrap">
+          <button className="cta" disabled={busy}>
+            {busy ? "Registering…" : "Register walk-in"}
+          </button>
+          {nextFree && nextFree.time !== f.time && (
+            <button type="button" className="pill" disabled={busy}
+              onClick={() => setF({ ...f, time: nextFree.time, occupySlot: true })}>
+              Use next free slot {formatTime12h(nextFree.time)}
+            </button>
+          )}
+          {chosenTaken && (
+            <button type="button" className="pill !border-amber-400" disabled={busy}
+              onClick={() => submit(true)}>
+              Register as waiting (overbook)
+            </button>
+          )}
+        </div>
+        {(error || msg) && (
+          <p role="status" className={`text-xs rounded-xl px-3.5 py-2 border ${
+            error || msg.includes("already booked") || msg.includes("Could not")
+              ? "bg-amber-50 border-amber-200 text-amber-900"
+              : "bg-sage/50 border-sage text-ink"}`}>
+            {error || msg}
+          </p>
+        )}
+      </form>
+
+      <div className="space-y-2.5">
+        <div className="flex gap-2 flex-wrap items-center justify-between">
+          <h3 className="font-display text-lg font-semibold">
+            Today&apos;s walk-in queue ({todays.filter((x) => x.status === "Waiting").length} waiting)
+          </h3>
+          <input className="inp sm:w-64" placeholder="Search name / mobile (history)"
+            value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search walk-ins by name or mobile" />
+        </div>
+        {!queue.length && <p className="text-sm opacity-70">No walk-ins registered today yet.</p>}
+        {queue.map((x) => (
+          <div key={x.id} className="card p-4 space-y-2">
+            <div className="flex justify-between flex-wrap gap-2">
+              <b>Token #{x.token} · {x.name}</b>
+              <span className="text-sm opacity-80">
+                {formatTime12h(x.time)} · {x.status}{x.overbook ? " · overbook" : ""}
+              </span>
+            </div>
+            <p className="text-sm">
+              {x.phone}{x.age ? ` · ${x.age} yrs` : ""}{x.gender ? ` · ${x.gender}` : ""} · {x.service}
+              {x.notes ? ` — ${x.notes}` : ""}{x.amountPaid ? ` · Paid ${x.amountPaid}` : ""}
+            </p>
+            <div className="flex gap-2 flex-wrap">
+              {x.status === "Waiting" && (
+                <button className="pill" onClick={() => act(x, "In treatment")}>Start treatment</button>
+              )}
+              {x.status !== "Completed" && x.status !== "Cancelled" && (
+                <button className="pill" onClick={() => act(x, "Completed")}>Complete</button>
+              )}
+              {x.status !== "Cancelled" && x.status !== "Completed" && (
+                <button className="pill" onClick={() => act(x, "Cancelled")}>Cancel (reopen slot)</button>
+              )}
+              <a className="pill" href={`tel:+91${x.phone}`}>Call</a>
+              <a className="pill" target="_blank" rel="noopener noreferrer"
+                href={`https://wa.me/91${x.phone}?text=${encodeURIComponent(`Khetan Dental Care: your token number is #${x.token}. Please wait at the clinic.`)}`}>
+                WhatsApp
+              </a>
+              <button className="pill" onClick={() => printSummary(x)}>Print token</button>
+            </div>
+          </div>
+        ))}
+        {history.length > 0 && (
+          <div className="card p-4 space-y-1.5">
+            <p className="text-sm font-semibold">Past visits for this mobile</p>
+            {history.slice(0, 10).map((x) => (
+              <p key={x.id} className="text-sm opacity-85">
+                {formatDateIN(x.date)} {formatTime12h(x.time)} · {x.service} · {x.status}
+                {x.source === "walk-in" ? " · walk-in" : ""}
+              </p>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function Slots() {
   const { rows: slots, error } = useCol("slots", "date");
+  const { rows: appts } = useCol("appointments", "createdAt");
   const [d, setD] = useState("");
   const [tm, setTm] = useState("10:00");
   const [cap, setCap] = useState(1);
@@ -290,15 +569,31 @@ function Slots() {
     setD((prev) => prev || getLocalTodayISO());
   }, []);
 
-  // Automatically remove slots whose date/time has already passed
-  const activeSlots = slots.filter((s) => !isSlotExpired(s.date, s.time));
+  // Automatically remove manual slot docs whose date/time has passed.
+  // Generated-schedule docs are kept as booking/block history.
   useEffect(() => {
-    const expired = slots.filter((s) => isSlotExpired(s.date, s.time));
-    if (!expired.length) return;
-    expired.forEach((s) => {
-      removeSlot(s.id).catch(() => {});
-    });
+    const expired = slots.filter(
+      (s) => !s.auto && !isGeneratedDate(s.date) && isSlotExpired(s.date, s.time)
+    );
+    expired.forEach((s) => removeSlot(s.id).catch(() => {}));
   }, [slots]);
+
+  const daySlots = d ? mergeSlotsForDate(d, slots as any) : [];
+  const dayStats = {
+    total: daySlots.length,
+    open: daySlots.filter((x) => x.state === "open").length,
+    booked: daySlots.filter((x) => x.state === "booked").length,
+    blocked: daySlots.filter((x) => x.state === "blocked").length,
+  };
+  const rangeBooked = slots.filter(
+    (s) => isGeneratedDate(s.date) && s.booked > 0
+  ).length;
+  const patientFor = (slotId: string) =>
+    appts.find(
+      (a) =>
+        a.slotId === slotId &&
+        ["Pending", "Confirmed", "Completed"].includes(a.status)
+    );
 
   async function handleAdd() {
     if (!d) return setMsg("Please select a date first.");
@@ -306,7 +601,7 @@ function Slots() {
     setBusy(true);
     try {
       await addSlot(d, tm, cap);
-      setMsg(`Added slot ${d} at ${tm}.`);
+      setMsg(`Added slot ${formatDateIN(d)} at ${formatTime12h(tm)}.`);
     } catch (err) {
       setMsg(friendlyFirestoreError(err, "Could not add slot."));
     } finally {
@@ -314,58 +609,53 @@ function Slots() {
     }
   }
 
-  async function handleQuickDay() {
-    if (!d) return setMsg("Please select a date first.");
-    setMsg("");
-    setBusy(true);
-    try {
-      await Promise.all(
-        ["10:00", "11:30", "15:30", "17:00"].map((tmSlot) => addSlot(d, tmSlot, cap))
-      );
-      setMsg(`Added 4 clinic slots for ${d}.`);
-    } catch (err) {
-      setMsg(friendlyFirestoreError(err, "Could not add day slots."));
-    } finally {
-      setBusy(false);
-    }
-  }
-
   return (
     <div className="space-y-4">
+      <div className="card p-4 bg-sage/40 border border-brass/30">
+        <p className="text-sm font-semibold">
+          Half-hour schedule active {formatDateIN(SCHEDULE_START)} –{" "}
+          {formatDateIN(SCHEDULE_END)}
+        </p>
+        <p className="text-xs opacity-80 mt-1">
+          365 days · {SCHEDULE_TIMES.length} slots/day (10:00 AM – 6:30 PM starts,
+          last ends 7:00 PM) · {TOTAL_GENERATED_SLOTS.toLocaleString("en-IN")} slots ·
+          1 patient per slot. Cancelling an appointment reopens its slot
+          automatically. Blocked slots stay blocked until you reopen them.
+          {rangeBooked > 0 && <> {rangeBooked} generated slot(s) currently booked.</>}
+        </p>
+      </div>
+
       <div className="card p-4 grid grid-cols-1 sm:flex gap-2.5 flex-wrap items-center">
-        <input
-          type="date"
-          className="inp w-full sm:w-auto"
-          value={d}
-          onChange={(e) => setD(e.target.value)}
-        />
-        <input
-          type="time"
-          className="inp w-full sm:w-auto"
-          value={tm}
-          onChange={(e) => setTm(e.target.value)}
-        />
-        <input
-          type="number"
-          min={1}
-          className="inp w-full sm:w-24"
-          value={cap}
-          onChange={(e) => setCap(Math.max(1, +e.target.value || 1))}
-        />
-        <button
-          className="cta w-full sm:w-auto"
-          disabled={busy}
-          onClick={handleAdd}
-        >
-          {busy ? "Saving…" : "Add slot"}
-        </button>
-        <button
-          type="button"
-          className="pill w-full sm:w-auto !text-xs"
-          disabled={busy}
-          onClick={handleQuickDay}
-        >
-          + Add 4 slots for {d || "day"}
+        <label className="text-xs font-medium">
+          Date
+          <input
+            type="date"
+            className="inp w-full sm:w-auto block mt-1"
+            value={d}
+            onChange={(e) => setD(e.target.value)}
+          />
+        </label>
+        <label className="text-xs font-medium">
+          Extra slot time
+          <input
+            type="time"
+            className="inp w-full sm:w-auto block mt-1"
+            value={tm}
+            onChange={(e) => setTm(e.target.value)}
+          />
+        </label>
+        <label className="text-xs font-medium">
+          Capacity
+          <input
+            type="number"
+            min={1}
+            className="inp w-full sm:w-24 block mt-1"
+            value={cap}
+            onChange={(e) => setCap(Math.max(1, +e.target.value || 1))}
+          />
+        </label>
+        <button className="cta w-full sm:w-auto self-end" disabled={busy} onClick={handleAdd}>
+          {busy ? "Saving…" : "Add extra slot"}
         </button>
       </div>
 
@@ -382,46 +672,78 @@ function Slots() {
         </p>
       )}
 
-      {!activeSlots.length && !error && (
-        <p className="text-sm opacity-70">No upcoming slots yet. Add one above.</p>
+      {d && (
+        <p className="text-sm">
+          <b>{formatDateIN(d)}</b>
+          {isGeneratedDate(d) ? " · generated schedule" : " · manual slots"} —{" "}
+          {dayStats.total} slots · {dayStats.open} open · {dayStats.booked} booked ·{" "}
+          {dayStats.blocked} blocked
+        </p>
+      )}
+      {d && !daySlots.length && !error && (
+        <p className="text-sm opacity-70">
+          No slots on this date. Add an extra slot above
+          {d < SCHEDULE_START
+            ? `, or pick a date from ${formatDateIN(SCHEDULE_START)} for the half-hour schedule.`
+            : "."}
+        </p>
       )}
 
       <div className="grid gap-2">
-        {activeSlots.map((s) => (
-          <div
-            key={s.id}
-            className="card p-3 flex justify-between items-center gap-2 flex-wrap"
-          >
-            <span className="text-sm">
-              <b>{s.date}</b> · {s.time} · {s.booked}/{s.capacity} booked{" "}
-              {!s.open && (
-                <span className="ml-1 rounded-full bg-amber-100 px-2 py-0.5 text-[11px] text-amber-900">
-                  Blocked
+        {daySlots.map((s) => {
+          const patient = s.state === "booked" ? patientFor(s.id) : undefined;
+          return (
+            <div key={s.id} className="card p-3 flex justify-between items-center gap-2 flex-wrap">
+              <span className="text-sm">
+                <b>{formatTime12h(s.time)}</b> · {s.booked}/{s.capacity} booked{" "}
+                <span
+                  className={`ml-1 rounded-full px-2 py-0.5 text-[11px] ${
+                    s.state === "open"
+                      ? "bg-emerald-100 text-emerald-900"
+                      : s.state === "booked"
+                        ? "bg-red-100 text-red-900"
+                        : s.state === "blocked"
+                          ? "bg-amber-100 text-amber-900"
+                          : "bg-stone-200 text-stone-700"
+                  }`}
+                >
+                  {s.state === "open" ? "Open" : s.state === "booked" ? "Booked" : s.state === "blocked" ? "Blocked" : "Past"}
                 </span>
-              )}
-            </span>
-            <span className="flex gap-2">
-              <button
-                className="pill"
-                onClick={() =>
-                  toggleSlotOpen(s.id, !s.open).catch((e) =>
-                    setMsg(friendlyFirestoreError(e))
-                  )
-                }
-              >
-                {s.open ? "Block" : "Open"}
-              </button>
-              <button
-                className="pill"
-                onClick={() =>
-                  removeSlot(s.id).catch((e) => setMsg(friendlyFirestoreError(e)))
-                }
-              >
-                Delete
-              </button>
-            </span>
-          </div>
-        ))}
+                {patient && (
+                  <span className="opacity-80"> · {patient.name} ({patient.status})</span>
+                )}
+              </span>
+              <span className="flex gap-2">
+                <button
+                  className="pill"
+                  onClick={() =>
+                    toggleSlotOpen(s.id, !s.open)
+                      .then(() =>
+                        setMsg(
+                          s.open
+                            ? `Blocked ${formatTime12h(s.time)} on ${formatDateIN(s.date)}.`
+                            : `Reopened ${formatTime12h(s.time)} on ${formatDateIN(s.date)}.`
+                        )
+                      )
+                      .catch((e) => setMsg(friendlyFirestoreError(e)))
+                  }
+                >
+                  {s.open ? "Block" : "Reopen"}
+                </button>
+                {!s.auto && (
+                  <button
+                    className="pill"
+                    onClick={() =>
+                      removeSlot(s.id).catch((e) => setMsg(friendlyFirestoreError(e)))
+                    }
+                  >
+                    Delete
+                  </button>
+                )}
+              </span>
+            </div>
+          );
+        })}
       </div>
     </div>
   );
@@ -543,6 +865,7 @@ function Appts() {
             </b>
             <span className="text-sm opacity-80">
               {x.date} {x.time}
+              {x.source === "walk-in" ? ` · Walk-in Token #${x.token} · ${x.status}` : ""}
             </span>
           </div>
           <div className="text-sm">
@@ -556,10 +879,15 @@ function Appts() {
                 className="pill"
                 aria-pressed={x.status === s}
                 onClick={() =>
-                  updateAppointment(x.id, {
-                    status: s,
-                    statusUpdatedAt: Date.now(),
-                  }).catch((e) => setErrMsg(friendlyFirestoreError(e)))
+                  setAppointmentStatus(x.id, s)
+                    .then(() =>
+                      setErrMsg(
+                        s === "Cancelled"
+                          ? `Cancelled — slot ${x.date} ${x.time} reopened for booking.`
+                          : ""
+                      )
+                    )
+                    .catch((e) => setErrMsg(friendlyFirestoreError(e)))
                 }
               >
                 {s}

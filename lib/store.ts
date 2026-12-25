@@ -18,18 +18,30 @@ import {
 } from "firebase/firestore";
 import { db, IS_FIREBASE_CONFIGURED, clean } from "@/lib/firebase";
 import { SERVICES } from "@/lib/data";
+import {
+  SCHEDULE_START,
+  SCHEDULE_END,
+  addDaysISO,
+  countOpen,
+  isGeneratedDate,
+  isGeneratedSlot,
+  mergeSlotsForDate,
+  type ScheduleSlot,
+} from "@/lib/schedule";
+
+export {
+  SCHEDULE_START,
+  SCHEDULE_END,
+  SCHEDULE_TIMES,
+  TOTAL_GENERATED_SLOTS,
+  isGeneratedDate,
+  isGeneratedSlot,
+} from "@/lib/schedule";
 import { validateIndianPhone } from "@/lib/phone";
 
 export type Row = { id: string; [k: string]: any };
 
-export type Slot = {
-  id: string;
-  date: string;
-  time: string;
-  capacity: number;
-  booked: number;
-  open: boolean;
-};
+export type Slot = ScheduleSlot;
 
 type CollectionName = "slots" | "appointments" | "medicines" | "services" | "queries";
 
@@ -123,6 +135,7 @@ export function friendlyFirestoreError(err: any, fallback = "Operation failed.")
     return "Firestore database is currently unreachable or not initialized in Firebase Console.";
   }
   if (err?.message === "full") return "That slot just filled up — pick another.";
+  if (err?.message === "slot_taken") return "That slot is already booked. Pick the next free slot or confirm overbook/waiting.";
   if (err?.message === "invalid_phone") return "Please enter a valid 10-digit mobile number.";
   return err?.message || fallback;
 }
@@ -264,7 +277,11 @@ export function subscribeCollection(
   };
 }
 
-/** Real-time subscription to open slots for a given date so doctor updates appear immediately on patient page. */
+/** Real-time slots for a date, merged with the generated 365-day
+ * schedule (27 Jan 2027 - 26 Jan 2028, half-hourly 10:00-18:30).
+ * Generated dates return all 18 slots with state open/booked/blocked
+ * (past ones filtered out); other dates return manual open slots.
+ * Doctor cancel/block/unblock updates appear immediately. */
 export function subscribeOpenSlotsForDate(
   date: string,
   cb: (slots: Slot[]) => void,
@@ -274,52 +291,35 @@ export function subscribeOpenSlotsForDate(
     cb([]);
     return () => {};
   }
+  const present = (stored: Slot[]) => {
+    const merged = mergeSlotsForDate(date, stored);
+    cb(
+      isGeneratedDate(date)
+        ? merged.filter((x) => x.state !== "past")
+        : merged.filter((x) => x.state === "open")
+    );
+  };
 
   if (IS_FIREBASE_CONFIGURED) {
-    const ref = query(
-      collection(db, "slots"),
-      where("date", "==", date),
-      where("open", "==", true)
-    );
+    const ref = query(collection(db, "slots"), where("date", "==", date));
     return onSnapshot(
       ref,
-      (snap) => {
-        const list = snap.docs
-          .map((d) => ({ id: d.id, ...(d.data() as Omit<Slot, "id">) }))
-          .filter((x) => x.booked < x.capacity && !isSlotExpired(x.date, x.time))
-          .sort((a, b) => a.time.localeCompare(b.time));
-        cb(list);
-      },
+      (snap) => present(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Slot, "id">) }))),
       (err) => {
         onError?.(friendlyFirestoreError(err, "Could not load available slots."));
       }
     );
   }
 
-  const emit = () => {
-    const rows = readLocal("slots") as Slot[];
-    cb(
-      rows
-        .filter(
-          (x) =>
-            x.date === date &&
-            x.open &&
-            x.booked < x.capacity &&
-            !isSlotExpired(x.date, x.time)
-        )
-        .sort((a, b) => a.time.localeCompare(b.time))
-    );
-  };
+  const emit = () => present(readLocal("slots") as Slot[]);
   emit();
-
   const onLocal = (e: Event) => {
     const detail = (e as CustomEvent).detail;
-    if (!detail?.name || detail.name === "slots") emit();
+    if (!detail?.name || detail.name === "slots" || detail.name === "appointments") emit();
   };
   const onStorage = (e: StorageEvent) => {
     if (e.key === `${LOCAL_PREFIX}slots` || e.key === null) emit();
   };
-
   window.addEventListener(LOCAL_EVENT, onLocal);
   window.addEventListener("storage", onStorage);
   return () => {
@@ -328,7 +328,8 @@ export function subscribeOpenSlotsForDate(
   };
 }
 
-/** Real-time list of upcoming dates that have at least 1 open slot. */
+/** Real-time list of upcoming dates that have at least 1 open slot.
+ * Includes generated-schedule dates (from 27 Jan 2027) with live counts. */
 export function subscribeOpenDates(
   minDate: string,
   cb: (dates: { date: string; count: number }[]) => void
@@ -336,12 +337,23 @@ export function subscribeOpenDates(
   const aggregate = (rows: Slot[]) => {
     const counts = new Map<string, number>();
     for (const s of rows) {
+      if (isGeneratedDate(s.date)) continue; // handled via merge below
       if (!s.open || s.booked >= s.capacity || isSlotExpired(s.date, s.time)) continue;
       if (minDate && s.date < minDate) continue;
       counts.set(s.date, (counts.get(s.date) ?? 0) + (s.capacity - s.booked));
     }
+    // Generated dates: next 21 days from max(minDate, schedule start).
+    const genStart = minDate && minDate > SCHEDULE_START ? minDate : SCHEDULE_START;
+    for (let i = 0; i < 21; i++) {
+      const date = addDaysISO(genStart, i);
+      if (date > SCHEDULE_END) break;
+      if (minDate && date < minDate) continue;
+      const open = countOpen(mergeSlotsForDate(date, rows));
+      if (open > 0) counts.set(date, open);
+    }
     cb(
       Array.from(counts.entries())
+        .filter(([date]) => !minDate || date >= minDate)
         .sort(([a], [b]) => a.localeCompare(b))
         .slice(0, 7)
         .map(([date, count]) => ({ date, count }))
@@ -349,9 +361,8 @@ export function subscribeOpenDates(
   };
 
   if (IS_FIREBASE_CONFIGURED) {
-    const ref = query(collection(db, "slots"), where("open", "==", true));
     return onSnapshot(
-      ref,
+      collection(db, "slots"),
       (snap) => {
         aggregate(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Slot, "id">) })));
       },
@@ -361,15 +372,13 @@ export function subscribeOpenDates(
 
   const emit = () => aggregate(readLocal("slots") as Slot[]);
   emit();
-
   const onLocal = (e: Event) => {
     const detail = (e as CustomEvent).detail;
-    if (!detail?.name || detail.name === "slots") emit();
+    if (!detail?.name || detail.name === "slots" || detail.name === "appointments") emit();
   };
   const onStorage = (e: StorageEvent) => {
     if (e.key === `${LOCAL_PREFIX}slots` || e.key === null) emit();
   };
-
   window.addEventListener(LOCAL_EVENT, onLocal);
   window.addEventListener("storage", onStorage);
   return () => {
@@ -380,29 +389,20 @@ export function subscribeOpenDates(
 
 export async function getOpenSlotsForDate(date: string): Promise<Slot[]> {
   if (!date) return [];
+  let stored: Slot[];
   if (IS_FIREBASE_CONFIGURED) {
     const s = await withTimeout(
-      getDocs(
-        query(collection(db, "slots"), where("date", "==", date), where("open", "==", true))
-      ),
+      getDocs(query(collection(db, "slots"), where("date", "==", date))),
       "Loading slots"
     );
-    return s.docs
-      .map((d) => ({ id: d.id, ...(d.data() as Omit<Slot, "id">) }))
-      .filter((x) => x.booked < x.capacity && !isSlotExpired(x.date, x.time))
-      .sort((a, b) => a.time.localeCompare(b.time));
+    stored = s.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Slot, "id">) }));
+  } else {
+    stored = readLocal("slots") as Slot[];
   }
-
-  const rows = readLocal("slots") as Slot[];
-  return rows
-    .filter(
-      (x) =>
-        x.date === date &&
-        x.open &&
-        x.booked < x.capacity &&
-        !isSlotExpired(x.date, x.time)
-    )
-    .sort((a, b) => a.time.localeCompare(b.time));
+  const merged = mergeSlotsForDate(date, stored);
+  return isGeneratedDate(date)
+    ? merged.filter((x) => x.state !== "past")
+    : merged.filter((x) => x.state === "open");
 }
 
 export async function bookAppointment(input: {
@@ -430,8 +430,21 @@ export async function bookAppointment(input: {
     await withTimeout(
       runTransaction(db, async (tx) => {
         const s = (await tx.get(sref)).data() as Slot | undefined;
-        if (!s || !s.open || s.booked >= s.capacity) throw new Error("full");
-        tx.update(sref, { booked: s.booked + 1 });
+        if (!s) {
+          // Generated schedule slot: create its lock doc on first booking.
+          if (!isGeneratedSlot(input.date, input.time)) throw new Error("full");
+          tx.set(sref, {
+            date: input.date,
+            time: input.time,
+            capacity: 1,
+            booked: 1,
+            open: true,
+            auto: true,
+          });
+        } else {
+          if (!s.open || s.booked >= s.capacity) throw new Error("full");
+          tx.update(sref, { booked: s.booked + 1 });
+        }
         const docData: Record<string, any> = {
           name: input.name,
           phone: normalizedPhone,
@@ -455,10 +468,23 @@ export async function bookAppointment(input: {
 
   const slots = readLocal("slots") as Slot[];
   const idx = slots.findIndex((s) => s.id === input.slotId);
-  if (idx === -1 || !slots[idx].open || slots[idx].booked >= slots[idx].capacity) {
-    throw new Error("full");
+  if (idx === -1) {
+    if (!isGeneratedSlot(input.date, input.time)) throw new Error("full");
+    slots.push({
+      id: input.slotId,
+      date: input.date,
+      time: input.time,
+      capacity: 1,
+      booked: 1,
+      open: true,
+      auto: true,
+    });
+  } else {
+    if (!slots[idx].open || slots[idx].booked >= slots[idx].capacity) {
+      throw new Error("full");
+    }
+    slots[idx] = { ...slots[idx], booked: slots[idx].booked + 1 };
   }
-  slots[idx] = { ...slots[idx], booked: slots[idx].booked + 1 };
   writeLocal("slots", slots);
 
   const id = makeId("apt");
@@ -480,6 +506,128 @@ export async function bookAppointment(input: {
   writeLocal("appointments", appts);
   saveRecordRef({ id, kind: "appointment" });
   return id;
+}
+
+
+export type WalkInInput = {
+  name: string;
+  phone: string;
+  age?: string;
+  gender?: string;
+  service: string;
+  notes: string;
+  doctor?: string;
+  amountPaid?: string;
+  date: string; // today ISO
+  time: string; // slot start HH:MM (current/next half hour)
+  occupySlot: boolean;
+  allowOverbook?: boolean;
+};
+
+/**
+ * Register a walk-in patient (Doctor Portal). Stored in appointments
+ * with source:"walk-in" so history/status stay unified. Gets a daily
+ * token number (transactional counter). Optionally occupies the
+ * current/next half-hour slot so online patients cannot double-book;
+ * if that slot is already booked, throws "slot_taken" unless
+ * allowOverbook is set (then slotHeld:false, cancelling the walk-in
+ * does not free the other patient's slot). Cancelling a slot-holding
+ * walk-in reopens the slot via setAppointmentStatus.
+ */
+export async function registerWalkIn(
+  input: WalkInInput
+): Promise<{ id: string; token: number; slotHeld: boolean; overbook: boolean }> {
+  const phoneCheck = validateIndianPhone(input.phone);
+  if (phoneCheck.status !== "valid") throw new Error("invalid_phone");
+  const slotId = `${input.date}_${input.time}`;
+  const base: Record<string, any> = {
+    name: clean(input.name, 80),
+    phone: phoneCheck.normalized,
+    age: clean(input.age || "", 10),
+    gender: clean(input.gender || "", 20),
+    date: input.date,
+    time: input.time,
+    slotId: input.occupySlot ? slotId : "",
+    service: clean(input.service, 80),
+    notes: clean(input.notes, 500),
+    doctor: clean(input.doctor || "Dr. Prachi Khetan", 80),
+    amountPaid: clean(input.amountPaid || "", 40),
+    source: "walk-in",
+    consent: true,
+    status: "Waiting",
+  };
+  if (!base.name) throw new Error("invalid");
+
+  if (IS_FIREBASE_CONFIGURED) {
+    const aref = doc(collection(db, "appointments"));
+    const cref = doc(db, "counters", `walkin-${input.date}`);
+    const sref = doc(db, "slots", slotId);
+    let token = 0;
+    let slotHeld = false;
+    let overbook = false;
+    await withTimeout(
+      runTransaction(db, async (tx) => {
+        const counter = (await tx.get(cref)).data() as Row | undefined;
+        token = (typeof counter?.count === "number" ? counter.count : 0) + 1;
+        if (input.occupySlot) {
+          const s = (await tx.get(sref)).data() as Slot | undefined;
+          if (!s) {
+            tx.set(sref, {
+              date: input.date, time: input.time, capacity: 1, booked: 1,
+              open: true, auto: isGeneratedSlot(input.date, input.time),
+            });
+            slotHeld = true;
+          } else if (s.open && s.booked < s.capacity) {
+            tx.update(sref, { booked: s.booked + 1 });
+            slotHeld = true;
+          } else if (input.allowOverbook) {
+            overbook = true;
+          } else {
+            throw new Error("slot_taken");
+          }
+        }
+        tx.set(cref, { count: token, date: input.date });
+        tx.set(aref, {
+          ...base, token, slotHeld, overbook,
+          createdAt: serverTimestamp(), statusUpdatedAt: Date.now(),
+        });
+      }),
+      "Registering walk-in"
+    );
+    return { id: aref.id, token, slotHeld, overbook };
+  }
+
+  const appts = readLocal("appointments");
+  const token =
+    Math.max(
+      0,
+      ...appts
+        .filter((x) => x.source === "walk-in" && x.date === input.date)
+        .map((x) => (typeof x.token === "number" ? x.token : 0))
+    ) + 1;
+  let slotHeld = false;
+  let overbook = false;
+  if (input.occupySlot) {
+    const slots = readLocal("slots") as Slot[];
+    const idx = slots.findIndex((x) => x.id === slotId);
+    if (idx === -1) {
+      slots.push({ id: slotId, date: input.date, time: input.time, capacity: 1, booked: 1, open: true, auto: isGeneratedSlot(input.date, input.time) });
+      slotHeld = true;
+      writeLocal("slots", slots);
+    } else if (slots[idx].open && slots[idx].booked < slots[idx].capacity) {
+      slots[idx] = { ...slots[idx], booked: slots[idx].booked + 1 };
+      slotHeld = true;
+      writeLocal("slots", slots);
+    } else if (input.allowOverbook) {
+      overbook = true;
+    } else {
+      throw new Error("slot_taken");
+    }
+  }
+  const id = makeId("walkin");
+  appts.push({ id, ...base, token, slotHeld, overbook, createdAt: Date.now(), statusUpdatedAt: Date.now() });
+  writeLocal("appointments", appts);
+  return { id, token, slotHeld, overbook };
 }
 
 export async function submitQuery(input: {
@@ -673,25 +821,77 @@ export function subscribeRecordsByPhone(
 
 export async function addSlot(date: string, time: string, capacity: number) {
   const id = `${date}_${time}`;
-  const data = { date, time, capacity: Math.max(1, capacity), booked: 0, open: true };
   if (IS_FIREBASE_CONFIGURED) {
-    await withTimeout(setDoc(doc(db, "slots", id), data), "Saving slot");
+    // Preserve booked count if the slot doc already exists (never reset
+    // a booked slot back to 0 by re-adding it).
+    await withTimeout(
+      runTransaction(db, async (tx) => {
+        const ref = doc(db, "slots", id);
+        const existing = (await tx.get(ref)).data() as Slot | undefined;
+        tx.set(ref, {
+          date,
+          time,
+          capacity: Math.max(1, capacity, existing?.booked ?? 0),
+          booked: existing?.booked ?? 0,
+          open: true,
+          ...(isGeneratedSlot(date, time) ? { auto: true } : {}),
+        });
+      }),
+      "Saving slot"
+    );
     return;
   }
-  const rows = readLocal("slots").filter((x) => x.id !== id);
-  rows.push({ id, ...data });
-  writeLocal("slots", rows);
+  const rows = readLocal("slots") as Slot[];
+  const existing = rows.find((x) => x.id === id);
+  const data: Slot = {
+    id,
+    date,
+    time,
+    capacity: Math.max(1, capacity, existing?.booked ?? 0),
+    booked: existing?.booked ?? 0,
+    open: true,
+    ...(isGeneratedSlot(date, time) ? { auto: true } : {}),
+  };
+  writeLocal("slots", [...rows.filter((x) => x.id !== id), data]);
 }
 
+/** Block/unblock a slot. Blocking a generated slot with no doc yet
+ * creates its override doc (open:false); unblocking reopens it.
+ * A blocked slot stays blocked until the doctor reopens it — this is
+ * separate from cancelling an appointment, which reopens its slot. */
 export async function toggleSlotOpen(id: string, open: boolean) {
+  const m = /^(\d{4}-\d{2}-\d{2})_(\d{2}:\d{2})$/.exec(id);
   if (IS_FIREBASE_CONFIGURED) {
-    await withTimeout(updateDoc(doc(db, "slots", id), { open }), "Updating slot");
+    await withTimeout(
+      runTransaction(db, async (tx) => {
+        const ref = doc(db, "slots", id);
+        const existing = (await tx.get(ref)).data() as Slot | undefined;
+        if (existing) {
+          tx.update(ref, { open });
+        } else if (!open && m) {
+          tx.set(ref, {
+            date: m[1],
+            time: m[2],
+            capacity: 1,
+            booked: 0,
+            open: false,
+            auto: isGeneratedSlot(m[1], m[2]),
+          });
+        }
+      }),
+      "Updating slot"
+    );
     return;
   }
-  writeLocal(
-    "slots",
-    readLocal("slots").map((x) => (x.id === id ? { ...x, open } : x))
-  );
+  const rows = readLocal("slots") as Slot[];
+  if (rows.some((x) => x.id === id)) {
+    writeLocal("slots", rows.map((x) => (x.id === id ? { ...x, open } : x)));
+  } else if (!open && m) {
+    writeLocal("slots", [
+      ...rows,
+      { id, date: m[1], time: m[2], capacity: 1, booked: 0, open: false, auto: isGeneratedSlot(m[1], m[2]) },
+    ]);
+  }
 }
 
 export async function removeSlot(id: string) {
@@ -703,6 +903,77 @@ export async function removeSlot(id: string) {
     "slots",
     readLocal("slots").filter((x) => x.id !== id)
   );
+}
+
+const SLOT_HOLDING_STATUSES = ["Pending", "Confirmed", "Completed", "Waiting", "In treatment"];
+
+/**
+ * Doctor changes an appointment status. Cancelling REOPENS the slot
+ * (booked count decremented in the same transaction) so another
+ * patient can book it immediately. Un-cancelling re-books the slot
+ * if it is still free, otherwise throws "full".
+ */
+export async function setAppointmentStatus(id: string, status: string) {
+  const patch: Record<string, any> = { status, statusUpdatedAt: Date.now() };
+  if (IS_FIREBASE_CONFIGURED) {
+    const aref = doc(db, "appointments", id);
+    await withTimeout(
+      runTransaction(db, async (tx) => {
+        const snap = await tx.get(aref);
+        if (!snap.exists()) throw new Error("not_found");
+        const apt = snap.data() as Row;
+        const held = apt.slotHeld ?? SLOT_HOLDING_STATUSES.includes(apt.status);
+        const willHold = SLOT_HOLDING_STATUSES.includes(status) && apt.overbook !== true;
+        if (apt.slotId && held !== willHold) {
+          const sref = doc(db, "slots", apt.slotId);
+          const ssnap = await tx.get(sref);
+          if (held && !willHold) {
+            // Doctor cancelled -> reopen the slot.
+            if (ssnap.exists()) {
+              const sdata = ssnap.data() as Slot;
+              if (sdata.booked > 0) tx.update(sref, { booked: sdata.booked - 1 });
+            }
+          } else {
+            // Un-cancel -> take the slot again if still free.
+            if (!ssnap.exists()) {
+              if (!isGeneratedSlot(apt.date, apt.time)) throw new Error("full");
+              tx.set(sref, { date: apt.date, time: apt.time, capacity: 1, booked: 1, open: true, auto: true });
+            } else {
+              const sdata = ssnap.data() as Slot;
+              if (!sdata.open || sdata.booked >= sdata.capacity) throw new Error("full");
+              tx.update(sref, { booked: sdata.booked + 1 });
+            }
+          }
+        }
+        tx.update(aref, { ...patch, slotHeld: willHold });
+      }),
+      "Updating appointment"
+    );
+    return;
+  }
+  const appts = readLocal("appointments");
+  const apt = appts.find((x) => x.id === id);
+  if (!apt) throw new Error("not_found");
+  const held = apt.slotHeld ?? SLOT_HOLDING_STATUSES.includes(apt.status);
+  const willHold = SLOT_HOLDING_STATUSES.includes(status) && apt.overbook !== true;
+  if (apt.slotId && held !== willHold) {
+    const slots = readLocal("slots") as Slot[];
+    const idx = slots.findIndex((x) => x.id === apt.slotId);
+    if (held && !willHold) {
+      if (idx >= 0 && slots[idx].booked > 0) {
+        slots[idx] = { ...slots[idx], booked: slots[idx].booked - 1 };
+        writeLocal("slots", slots);
+      }
+    } else if (idx === -1) {
+      if (!isGeneratedSlot(apt.date, apt.time)) throw new Error("full");
+      writeLocal("slots", [...slots, { id: apt.slotId, date: apt.date, time: apt.time, capacity: 1, booked: 1, open: true, auto: true }]);
+    } else {
+      if (!slots[idx].open || slots[idx].booked >= slots[idx].capacity) throw new Error("full");
+      slots[idx] = { ...slots[idx], booked: slots[idx].booked + 1 };
+      writeLocal("slots", slots);
+    }
+  }
+  writeLocal("appointments", appts.map((x) => (x.id === id ? { ...x, ...patch, slotHeld: willHold } : x)));
 }
 
 export async function updateAppointment(id: string, patch: Record<string, any>) {
@@ -856,19 +1127,28 @@ export async function reschedulePatientAppointment(
         }
         const newSnap = await tx.get(newSref);
         const newData = newSnap.data() as Slot | undefined;
-        if (!newData || !newData.open || newData.booked >= newData.capacity) {
-          throw new Error("full");
-        }
-        if (apt.slotId && apt.slotId !== newSlot.id) {
-          const oldSref = doc(db, "slots", apt.slotId);
-          const oldSnap = await tx.get(oldSref);
-          if (oldSnap.exists()) {
-            const oldData = oldSnap.data() as Slot;
-            if (typeof oldData.booked === "number" && oldData.booked > 0) {
-              tx.update(oldSref, { booked: oldData.booked - 1 });
+        if (apt.slotId !== newSlot.id) {
+          if (!newData) {
+            if (!isGeneratedSlot(newDate, newSlot.time)) throw new Error("full");
+          } else if (!newData.open || newData.booked >= newData.capacity) {
+            throw new Error("full");
+          }
+          // Free the old slot (reopens it), take the new one — atomically.
+          if (apt.slotId) {
+            const oldSref = doc(db, "slots", apt.slotId);
+            const oldSnap = await tx.get(oldSref);
+            if (oldSnap.exists()) {
+              const oldData = oldSnap.data() as Slot;
+              if (typeof oldData.booked === "number" && oldData.booked > 0) {
+                tx.update(oldSref, { booked: oldData.booked - 1 });
+              }
             }
           }
-          tx.update(newSref, { booked: newData.booked + 1 });
+          if (!newData) {
+            tx.set(newSref, { date: newDate, time: newSlot.time, capacity: 1, booked: 1, open: true, auto: true });
+          } else {
+            tx.update(newSref, { booked: newData.booked + 1 });
+          }
         }
         tx.update(aref, {
           date: newDate,
@@ -889,11 +1169,15 @@ export async function reschedulePatientAppointment(
 
   const slots = readLocal("slots") as Slot[];
   const target = slots.find((s) => s.id === newSlot.id);
-  if (!target || !target.open || target.booked >= target.capacity) throw new Error("full");
+  if (!target && !isGeneratedSlot(newDate, newSlot.time)) throw new Error("full");
+  if (target && (!target.open || target.booked >= target.capacity)) throw new Error("full");
+  const withTarget = target
+    ? slots
+    : [...slots, { id: newSlot.id, date: newDate, time: newSlot.time, capacity: 1, booked: 0, open: true, auto: true }];
 
   writeLocal(
     "slots",
-    slots.map((s) => {
+    withTarget.map((s) => {
       if (s.id === apt.slotId && apt.slotId !== newSlot.id && s.booked > 0) {
         return { ...s, booked: s.booked - 1 };
       }

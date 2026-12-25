@@ -18,6 +18,7 @@ import {
   subscribeRecordById,
   subscribeRecordsByPhone,
   subscribeUserRecordsByUid,
+  SCHEDULE_END,
 } from "@/lib/store";
 
 const STATUS_BADGE: Record<string, string> = {
@@ -225,25 +226,31 @@ function RecordCard({
               id={`reschedule-date-${row.id}`}
               type="date"
               className="inp sm:w-auto"
+              max={SCHEDULE_END}
               value={newDate}
               onChange={(e) => setNewDate(e.target.value)}
             />
           </div>
           <div className="flex flex-wrap gap-2">
-            {!slots.length && (
+            {!slots.some((s) => s.state === "open" || !s.state) && (
               <span className="text-xs opacity-70">No open slots on this date.</span>
             )}
-            {slots.map((s) => (
-              <button
-                type="button"
-                key={s.id}
-                className="pill !py-1 !px-3 !text-xs !min-h-[32px]"
-                aria-pressed={newSlot?.id === s.id}
-                onClick={() => setNewSlot(s)}
-              >
-                {formatTime12h(s.time)}
-              </button>
-            ))}
+            {slots.map((s) => {
+              const unavailable = s.state === "booked" || s.state === "blocked";
+              return (
+                <button
+                  type="button"
+                  key={s.id}
+                  disabled={unavailable}
+                  className={`pill !py-1 !px-3 !text-xs !min-h-[32px] ${unavailable ? "opacity-45 line-through cursor-not-allowed" : ""}`}
+                  aria-pressed={newSlot?.id === s.id}
+                  onClick={() => setNewSlot(s)}
+                >
+                  {formatTime12h(s.time)}
+                  {s.state === "booked" ? " · Booked" : s.state === "blocked" ? " · Blocked" : ""}
+                </button>
+              );
+            })}
           </div>
           <button
             type="button"

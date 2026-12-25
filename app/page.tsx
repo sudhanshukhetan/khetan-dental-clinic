@@ -19,6 +19,9 @@ import {
   subscribeRecordById,
   subscribeOpenDates,
   subscribeOpenSlotsForDate,
+  SCHEDULE_START,
+  SCHEDULE_END,
+  isGeneratedDate,
 } from "@/lib/store";
 
 const Divider = () => (
@@ -624,7 +627,7 @@ function Booking({
             <label htmlFor="book-date" className="block text-xs font-medium text-ink/80 mb-1">
               Preferred date{f.date ? <span className="font-normal opacity-80"> · {formatDateIN(f.date)}</span> : null}
             </label>
-            <input id="book-date" className="inp" type="date" min={minDate} value={f.date}
+            <input id="book-date" className="inp" type="date" min={minDate} max={SCHEDULE_END} value={f.date}
               onChange={(e) => setF({ ...f, date: e.target.value })} />
           </div>
         </div>
@@ -649,6 +652,18 @@ function Booking({
               </div>
             </div>
           )}
+          {f.date && isGeneratedDate(f.date) && (
+            <p className="text-xs opacity-75 mb-2">
+              Clinic hours 10:00 AM – 7:00 PM · one appointment every 30 minutes.
+              Greyed times are already booked or blocked.
+            </p>
+          )}
+          {f.date && f.date < SCHEDULE_START && (
+            <p className="text-xs opacity-75 mb-2">
+              From {formatDateIN(SCHEDULE_START)}, slots open every 30 minutes,
+              10:00 AM – 7:00 PM, for 365 days.
+            </p>
+          )}
           <p className="text-xs font-medium text-ink/80 mb-2" id="slot-label">
             Available time slots{f.date ? ` on ${formatDateIN(f.date)}` : ""}
           </p>
@@ -664,26 +679,32 @@ function Booking({
                 Loading available slots…
               </span>
             )}
-            {f.date && !slotsLoading && !slotsErr && !slots.length && (
+            {f.date && !slotsLoading && !slotsErr && !slots.some((s) => s.state === "open" || !s.state) && (
               <span className="col-span-2 text-sm opacity-80">
                 No open online slots on {formatDateIN(f.date)}. Try another date above, or{" "}
                 <a className="underline" href={waUrl(`Hello Khetan Dental Care, are there any appointments available on ${formatDateIN(f.date)}?`)} target="_blank" rel="noopener noreferrer">ask on WhatsApp</a>.
               </span>
             )}
-            {slots.map((s) => (
-              <button
-                type="button"
-                key={s.id}
-                className="pill w-full sm:w-auto"
-                aria-pressed={sel?.id === s.id}
-                onClick={() => {
-                  setSel(s);
-                  if (fieldErrs.slot) setFieldErrs({ ...fieldErrs, slot: undefined });
-                }}
-              >
-                {formatTime12h(s.time)}
-              </button>
-            ))}
+            {slots.map((s) => {
+              const unavailable = s.state === "booked" || s.state === "blocked";
+              return (
+                <button
+                  type="button"
+                  key={s.id}
+                  disabled={unavailable}
+                  className={`pill w-full sm:w-auto ${unavailable ? "opacity-45 line-through cursor-not-allowed" : ""}`}
+                  aria-pressed={sel?.id === s.id}
+                  aria-label={`${formatTime12h(s.time)}${s.state === "booked" ? " — booked" : s.state === "blocked" ? " — blocked" : ""}`}
+                  onClick={() => {
+                    setSel(s);
+                    if (fieldErrs.slot) setFieldErrs({ ...fieldErrs, slot: undefined });
+                  }}
+                >
+                  {formatTime12h(s.time)}
+                  {s.state === "booked" ? " · Booked" : s.state === "blocked" ? " · Blocked" : ""}
+                </button>
+              );
+            })}
           </div>
           {fieldErrs.slot && (
             <p role="alert" className="mt-1.5 text-xs text-red-600">
