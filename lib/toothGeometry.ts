@@ -484,7 +484,7 @@ export function buildPulpCanalGeometry(spec: RootSpec, crownH: number): THREE.Bu
     new THREE.Vector3(spec.x * 0.65, -0.04, spec.z * 0.65),
     new THREE.Vector3(spec.x + spec.bendX * 0.25, -spec.len * 0.45, spec.z + spec.bendZ * 0.25),
     new THREE.Vector3(spec.x + spec.bendX * 0.8, -spec.len * 0.82, spec.z + spec.bendZ * 0.8),
-    new THREE.Vector3(spec.x + spec.bendX, -spec.len * 0.985, spec.z + spec.bendZ),
+    new THREE.Vector3(spec.x + spec.bendX * 0.92, -spec.len * 0.9, spec.z + spec.bendZ * 0.92), // ends before apex
   ];
   const curve = new THREE.CatmullRomCurve3(pts);
   // Tapered canal: wide at chamber orifice, hair-thin at apical foramen
@@ -495,7 +495,7 @@ export function buildPulpCanalGeometry(spec: RootSpec, crownH: number): THREE.Bu
   for (let i = 0; i <= tubular; i++) {
     const t = i / tubular;
     curve.getPointAt(t, P);
-    const r = 0.052 * Math.pow(1 - t, 0.65) + 0.008;
+    const r = 0.055 * Math.pow(1 - t, 0.8) + 0.0035; // tapers to hair-thin, no protruding ribbon
     const N = frames.normals[Math.min(i, tubular)], Bv = frames.binormals[Math.min(i, tubular)];
     for (let j = 0; j <= radial; j++) {
       const a = (j / radial) * Math.PI * 2;

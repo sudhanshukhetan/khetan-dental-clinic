@@ -332,7 +332,7 @@ export default function AnatomyCutaway({
     const r = multiRoot ? rootSpread : 0;
     const arteryMain = makeTube(
       [
-        [-0.1, -rootLen - 0.42, 0.015],
+        [-0.1, -rootLen * 0.9, 0.015],
         [-r - 0.02, -rootLen * 0.85, 0.02],
         [-r * 0.4, -rootLen * 0.35, 0.02],
         [-0.06, 0.05, 0.02],
@@ -342,7 +342,7 @@ export default function AnatomyCutaway({
     );
     const veinMain = makeTube(
       [
-        [0.08, -rootLen - 0.42, 0.02],
+        [0.08, -rootLen * 0.9, 0.02],
         [r + 0.02, -rootLen * 0.85, 0.022],
         [r * 0.35, -rootLen * 0.35, 0.022],
         [0.05, 0.05, 0.022],
@@ -352,7 +352,7 @@ export default function AnatomyCutaway({
     );
     const nerveMain = makeTube(
       [
-        [0.0, -rootLen - 0.44, 0.028],
+        [0.0, -rootLen * 0.92, 0.028],
         [0.0, -rootLen * 0.72, 0.028],
         [0.0, -rootLen * 0.2, 0.028],
         [0.0, topH * 0.24, 0.028],
@@ -363,7 +363,7 @@ export default function AnatomyCutaway({
     const branchRight = multiRoot
       ? makeTube(
           [
-            [r, -rootLen * 0.92, 0.018],
+            [r, -rootLen * 0.88, 0.018],
             [r * 0.55, -rootLen * 0.45, 0.018],
             [0.08, 0.06, 0.018],
           ],

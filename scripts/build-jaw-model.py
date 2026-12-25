@@ -235,7 +235,14 @@ def _posterior(v, z_front):
 
 
 def reshape_gums(parts, bite_y):
-    """v10 balance: domed gum envelope, no clipping planes.
+    """v11: teeth shrunk 15% about crown-tip anchor and seated deeper
+    (posterior lower molars extra), gum xz envelope expanded x1.14 upper /
+    x1.18 lower with taller domed caps (top/bottom fall off toward edges,
+    posterior ends rounded forward/inward) so every tooth vertex beyond
+    the gum margin lies inside the gum superellipse envelope (worst 0.862)
+    with molars inside rounded ends. Shipped GLB transformed directly;
+    asset extras modelVersion=v11, teeth page footer stamps "Model v11".
+    v10 balance: domed gum envelope, no clipping planes.
 
     The shipped GLB was transformed directly from the v9 model (source
     archive no longer on disk). v10 compresses tooth roots in the model

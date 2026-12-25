@@ -215,7 +215,7 @@ function FxMesh({
       return (
         <group>
           {/* Natural vascularized crimson pulp chamber & root canals (no neon glow) */}
-          <mesh position={[0, d.h * 0.5, 0]} scale={[d.w * 0.13, d.h * 0.3, d.d * 0.1]}>
+          <mesh position={[0, d.h * 0.56, 0]} scale={[d.w * 0.22, d.h * 0.34, d.d * 0.16]}>
             <sphereGeometry args={[1, 20, 16]} />
             <meshStandardMaterial color="#8E4A50" roughness={0.55} transparent opacity={0.62} />
           </mesh>
@@ -607,17 +607,17 @@ function InternalHealthyPulp({ k, up, d }: { k: number; up: boolean; d: ToothDim
     : [[-0.34, 0], [0.34, 0]]; // incisal corners for anterior teeth
   return (
     <group>
-      <mesh position={[0, d.h * 0.5, 0]} scale={[d.w * 0.13, d.h * 0.3, d.d * 0.1]}>
+      <mesh position={[0, d.h * 0.56, 0]} scale={[d.w * 0.22, d.h * 0.34, d.d * 0.16]}>
         <sphereGeometry args={[1, 28, 20]} />
         {mat}
       </mesh>
       {horns.map(([hx, hz], i) => (
         <mesh
           key={`horn${i}`}
-          position={[hx * d.w * 0.42, d.h * 0.68, hz * d.d * 0.42]}
+          position={[hx * d.w * 0.46, d.h * 0.72, hz * d.d * 0.46]}
           rotation={[hz * 0.7, 0, -hx * 0.7]}
         >
-          <capsuleGeometry args={[d.w * 0.018, d.h * 0.16, 4, 10]} />
+          <capsuleGeometry args={[d.w * 0.028, d.h * 0.2, 4, 10]} />
           {mat}
         </mesh>
       ))}
@@ -988,11 +988,11 @@ function ModelTooth({
       for (let i = 0; i < posR.count; i++) {
         const y = posR.getY(i);
         const t = ((y - tipY) * dirR) / Math.max(szR.y, 1e-6);
-        const pinch = 1 - 0.1 * Math.exp(-(((t - 0.38) / 0.13) ** 2));
-        const widen = ant && t < 0.38 ? 1 + 0.1 * (1 - t / 0.38) : 1;
+        const pinch = 1 - 0.36 * Math.exp(-(((t - 0.38) / 0.08) ** 2)); // v11 clear neck constriction
+        const widen = ant && t < 0.38 ? 1 + 0.26 * (1 - t / 0.38) : 1; // v11 broad crown
         posR.setX(i, ctR.x + (posR.getX(i) - ctR.x) * pinch * widen);
-        posR.setZ(i, ctR.z + (posR.getZ(i) - ctR.z) * pinch);
-        if (t > 0.38) posR.setY(i, cejY + (y - cejY) * 1.75); // GLB roots compressed for gum coverage; stretch back to ~53% of length
+        posR.setZ(i, ctR.z + (posR.getZ(i) - ctR.z) * pinch * (ant && t < 0.38 ? 1.06 : 1));
+        if (t > 0.38) posR.setY(i, cejY + (y - cejY) * (ant ? 0.62 : 0.8)); // v11 root ~ crown length (was stretched 1.75x teardrop)
       }
       geo.computeVertexNormals();
     }
@@ -1068,12 +1068,12 @@ function ModelTooth({
   // Per-type mesiodistal aspect correction: source anterior crowns
   // read as narrow cones in isolation (tooth11 8.9mm wide vs 26.4mm
   // long); centrals widest.
-  const aspect = ({ 1: 1.12, 2: 1.08, 3: 1.04 } as Record<number, number>)[f % 10] ?? 1;
+  const aspect = ({ 1: 1.22, 2: 1.14, 3: 1.06 } as Record<number, number>)[f % 10] ?? 1;
   const d: ToothDim = {
     w: size.x * scale * aspect * 0.85,
     d: size.z * scale * 0.85,
-    h: size.y * scale * 0.47,
-    rl: size.y * scale * 0.53,
+    h: size.y * scale * 0.52,
+    rl: size.y * scale * 0.44, // canal ends before apex
   };
   const neckY = (up ? 1 : -1) * size.y * scale * 0.08;
   return (
