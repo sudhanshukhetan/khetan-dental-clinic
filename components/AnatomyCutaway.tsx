@@ -128,7 +128,7 @@ export default function AnatomyCutaway({
   const crownH = d.h;
   const worn = issue === "wear";
   const topH = worn ? crownH * 0.76 : crownH;
-  const rootLen = d.rl * 0.62 * 0.85; // v15 shorter root, no carrot
+  const rootLen = d.rl * 0.62 * 0.74; // v16 shorter root, no carrot
   const multiRoot = isMolar || (k === 4 && up);
   const rootSpread = multiRoot ? (isMolar ? 0.42 : 0.28) : 0;
 
@@ -228,31 +228,31 @@ export default function AnatomyCutaway({
             [crownW * 0.34, topH * 0.4],
             [crownW * 0.26, topH * 0.18],
             [rootSpread + 0.07, -rootLen * 0.3],
-            [rootSpread + 0.035, -rootLen * 0.92],
-            [rootSpread - 0.035, -rootLen * 0.92],
+            [rootSpread + 0.055, -rootLen * 0.92],
+            [rootSpread - 0.055, -rootLen * 0.92],
             [0.06, -rootLen * 0.22],
             [-0.06, -rootLen * 0.22],
-            [-rootSpread + 0.035, -rootLen * 0.92],
-            [-rootSpread - 0.035, -rootLen * 0.92],
+            [-rootSpread + 0.055, -rootLen * 0.92],
+            [-rootSpread - 0.055, -rootLen * 0.92],
             [-rootSpread - 0.07, -rootLen * 0.3],
             [-crownW * 0.26, topH * 0.18],
             [-crownW * 0.34, topH * 0.4],
             [-crownW * 0.3, topH * 0.56],
           ]
         : [
-            [0, topH * 0.66],
-            [crownW * 0.22, topH * 0.58],
-            [crownW * 0.26, topH * 0.42],
-            [crownW * 0.18, topH * 0.2],
-            [crownW * 0.09, 0.0],
-            [0.035, -rootLen * 0.5],
-            [0.018, -rootLen * 0.92],
-            [-0.018, -rootLen * 0.92],
-            [-0.035, -rootLen * 0.5],
-            [-crownW * 0.09, 0.0],
-            [-crownW * 0.18, topH * 0.2],
-            [-crownW * 0.26, topH * 0.42],
-            [-crownW * 0.22, topH * 0.58],
+            [0, topH * 0.7],
+            [crownW * 0.34, topH * 0.6],
+            [crownW * 0.38, topH * 0.42],
+            [crownW * 0.27, topH * 0.2],
+            [crownW * 0.15, 0.0],
+            [0.06, -rootLen * 0.5],
+            [0.032, -rootLen * 0.92],
+            [-0.032, -rootLen * 0.92],
+            [-0.06, -rootLen * 0.5],
+            [-crownW * 0.15, 0.0],
+            [-crownW * 0.27, topH * 0.2],
+            [-crownW * 0.38, topH * 0.42],
+            [-crownW * 0.34, topH * 0.6],
           ];
 
       // Alveolar Bone socket cutaway
@@ -530,7 +530,7 @@ export default function AnatomyCutaway({
       <group position={[0, explode * 0.42, explode * 1.7]}>
       <mesh geometry={enamelGeo} castShadow>
         <meshPhysicalMaterial
-          color={issue === "disc" ? "#FFFFFF" : "#FFFDF8"}
+          color={issue === "disc" ? "#FFFFFF" : "#F8EED6"}
           map={issue === "disc" ? tex?.enamelStainMap ?? null : tex?.enamelMap ?? null}
           bumpMap={tex?.enamelBump ?? null}
           bumpScale={0.006}

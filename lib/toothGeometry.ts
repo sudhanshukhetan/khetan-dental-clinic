@@ -191,9 +191,9 @@ function buildCrownGeometry(k: number, worn = false, abraded = false, hero = fal
   const uvs: number[] = [];
   const indices: number[] = [];
 
-  const cNeck = new THREE.Color("#F1E3C2");
-  const cMid = new THREE.Color("#FFFDF4");
-  const cIncisal = new THREE.Color("#F2F6F2");
+  const cNeck = new THREE.Color("#EAD3A6");
+  const cMid = new THREE.Color("#F7ECD2");
+  const cIncisal = new THREE.Color("#EDF0E4");
   const cGroove = new THREE.Color("#D9C69E");
   const tmpColor = new THREE.Color();
 
@@ -478,7 +478,7 @@ export function getRootGeometries(k: number, up: boolean, rl: number, hero = fal
 }
 
 /** Smooth glowing pulp canal curve extending from crown chamber down one root. */
-export function buildPulpCanalGeometry(spec: RootSpec, crownH: number): THREE.BufferGeometry {
+export function buildPulpCanalGeometry(spec: RootSpec, crownH: number, chamber = 1): THREE.BufferGeometry {
   const pts = [
     new THREE.Vector3(spec.x * 0.28, crownH * 0.3, spec.z * 0.28),
     new THREE.Vector3(spec.x * 0.65, -0.04, spec.z * 0.65),
@@ -495,7 +495,7 @@ export function buildPulpCanalGeometry(spec: RootSpec, crownH: number): THREE.Bu
   for (let i = 0; i <= tubular; i++) {
     const t = i / tubular;
     curve.getPointAt(t, P);
-    const r = 0.16 * Math.exp(-((t / 0.22) ** 2)) + 0.045 * Math.pow(1 - t, 1.4) + 0.003; // v14 single teardrop: chamber bulb merging into tapered canal
+    const r = 0.145 * chamber * Math.exp(-((t / 0.27) ** 2)) + 0.034 * Math.pow(1 - t, 1.15) + 0.006; // v16 teardrop: larger chamber, gently tapered canal (no needle, no spider)
     const N = frames.normals[Math.min(i, tubular)], Bv = frames.binormals[Math.min(i, tubular)];
     for (let j = 0; j <= radial; j++) {
       const a = (j / radial) * Math.PI * 2;
@@ -798,10 +798,10 @@ export function getDentalTextures(): TextureBundle | null {
   // 1. Healthy enamel color map (warmer ivory near CEJ -> pearlescent enamel -> subtle natural occlusal warmth)
   const [ec, ectx] = makeCanvas(512, 512);
   const eg = ectx.createLinearGradient(0, 512, 0, 0);
-  eg.addColorStop(0.0, "#F3E7CB"); // natural warmer cervical enamel near gumline
-  eg.addColorStop(0.28, "#F7EFDC");
-  eg.addColorStop(0.68, "#FBF7EC");
-  eg.addColorStop(0.92, "#F4F7F4"); // subtle translucent incisal edge
+  eg.addColorStop(0.0, "#EFD9AC"); // natural warmer cervical enamel near gumline
+  eg.addColorStop(0.28, "#F4E5C4");
+  eg.addColorStop(0.68, "#F8EFD8");
+  eg.addColorStop(0.92, "#EFF1E6"); // subtle translucent incisal edge
   eg.addColorStop(1.0, "#EFF1EC");
   ectx.fillStyle = eg;
   ectx.fillRect(0, 0, 512, 512);

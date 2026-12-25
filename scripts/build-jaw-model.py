@@ -235,7 +235,13 @@ def _posterior(v, z_front):
 
 
 def reshape_gums(parts, bite_y):
-    """v15: viewer-only (always-on gum-band clipping incl. jaw-open/X-Ray,
+    """v16: posterior gingiva extended with rounded caps over the
+    molars (gingiva/ridge only, teeth untouched), ridge end-cap
+    spike/speck smoothed, warmer ivory enamel, softer/thinner X-Ray
+    pulp (no red spider), Inspect root-axis 0.62 with larger pulp
+    chamber and tapered canal, thicker Inside teardrop pulp;
+    footer "Model v16", extras modelVersion=v16.
+    v15: viewer-only (always-on gum-band clipping incl. jaw-open/X-Ray,
 dark radiograph X-Ray with pulp, enamel gradient/canine shading,
 Inspect root-axis 0.72 + crown widen + incisal flatten, Inside thinner
 enamel/softer dentin/teardrop pulp); GLB asset unchanged from v14,

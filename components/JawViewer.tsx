@@ -215,13 +215,13 @@ function FxMesh({
       return (
         <group>
           {/* Natural vascularized crimson pulp chamber & root canals (no neon glow) */}
-          <mesh position={[0, d.h * 0.62, 0]} scale={[d.w * 0.15, d.h * 0.3, d.d * 0.11]}>
+          <mesh position={[0, d.h * 0.55, 0]} scale={[d.w * 0.2, d.h * 0.36, d.d * 0.15]}>
             <sphereGeometry args={[1, 20, 16]} />
-            <meshStandardMaterial color="#A63A4A" emissive="#5A1622" emissiveIntensity={0.35} roughness={0.45} transparent opacity={0.85} />
+            <meshStandardMaterial color="#9A3444" emissive="#4A121E" emissiveIntensity={0.22} roughness={0.5} transparent opacity={0.72} />
           </mesh>
           {pulpGeos.map((g, i) => (
             <mesh key={i} geometry={g}>
-              <meshStandardMaterial color="#A63A4A" emissive="#5A1622" emissiveIntensity={0.35} roughness={0.45} transparent opacity={0.85} />
+              <meshStandardMaterial color="#9A3444" emissive="#4A121E" emissiveIntensity={0.22} roughness={0.5} transparent opacity={0.72} />
             </mesh>
           ))}
         </group>
@@ -378,8 +378,8 @@ function AnatomicalTooth({
 }) {
   const k = f % 10;
   const baseDim = TOOTH_DIM[k];
-  // v15 Inspect: root-axis compressed to 0.72 (overlays/pulp follow).
-  const d: ToothDim = isolated ? { ...baseDim, w: baseDim.w * 1.05, rl: baseDim.rl * 0.72 } : baseDim;
+  // v16 Inspect: root-axis compressed to 0.62 (overlays/pulp follow).
+  const d: ToothDim = isolated ? { ...baseDim, w: baseDim.w * 1.05, rl: baseDim.rl * 0.62 } : baseDim;
   const up = f < 30;
   const L = LAYOUT[f];
   const fx: Fx = sel && issue ? MOD[issue] ?? {} : {};
@@ -513,7 +513,7 @@ function AnatomicalTooth({
         <mesh
           key={i}
           geometry={rGeo}
-          scale={isolated ? [1, 0.72, 1] : [1, 1, 1]}
+          scale={isolated ? [1, 0.62, 1] : [1, 1, 1]}
           renderOrder={1}
           castShadow={isolated}
           onClick={
@@ -569,7 +569,7 @@ function AnatomicalTooth({
     // Fill ~70% of frame height (view height at reset distance 13.8,
     // fov 38, is ~9.5 units). Textbook Inspect orientation for every
     // tooth: crown UP, root DOWN (upper teeth flipped from jaw pose).
-    const totalH = d.h + d.rl * 0.62; // d.rl already 0.72-compressed when isolated
+    const totalH = d.h + d.rl * 0.62; // d.rl already 0.62-compressed when isolated
     const isoScale = 6.6 / totalH;
     const centreY = (d.h - d.rl * 0.62) / 2; // midpoint crown tip..apex
     return (
@@ -592,17 +592,23 @@ function AnatomicalTooth({
 function InternalHealthyPulp({ k, up, d, faint = false, clipPlane = null }: { k: number; up: boolean; d: ToothDim; faint?: boolean; clipPlane?: THREE.Plane | null }) {
   const rootSpecs = useMemo(() => getRootSpecs(k, up, d.rl), [k, up, d.rl]);
   const canals = useMemo(
-    () => rootSpecs.map((s) => buildPulpCanalGeometry(s, d.h)),
-    [rootSpecs, d.h]
+    () => rootSpecs.map((s) => buildPulpCanalGeometry(s, d.h, faint ? 0.7 : 1.25)),
+    [rootSpecs, d.h, faint]
   );
   useEffect(() => () => canals.forEach((g) => g.dispose()), [canals]);
   const mat = (
-    <meshPhysicalMaterial color="#A63A4A" emissive="#6E1B2A" emissiveIntensity={faint ? 0.3 : 0.45} roughness={0.42} transparent opacity={faint ? 0.62 : 0.9} clearcoat={0.3} clearcoatRoughness={0.4} clippingPlanes={clipPlane ? [clipPlane] : null} clipShadows />
+    <meshPhysicalMaterial color="#8E2F3E" emissive="#4A121E" emissiveIntensity={faint ? 0.1 : 0.28} roughness={0.5} transparent opacity={faint ? 0.26 : 0.78} clearcoat={0.2} clearcoatRoughness={0.5} clippingPlanes={clipPlane ? [clipPlane] : null} clipShadows />
   );
   // v14: single smooth tapered teardrop pulp (chamber merging into
   // canals via buildPulpCanalGeometry profile) — no ball, no horns.
   return (
     <group>
+      {!faint && (
+        <mesh position={[0, d.h * 0.45, 0]} scale={[d.w * 0.21, d.h * 0.32, d.d * 0.16]} renderOrder={4}>
+          <sphereGeometry args={[1, 20, 16]} />
+          {mat}
+        </mesh>
+      )}
       {canals.map((g, i) => (
         <mesh key={i} geometry={g} renderOrder={4}>
           {mat}
@@ -785,13 +791,13 @@ function paintEnamelGradient(geo: THREE.BufferGeometry, f: number) {
     const x = Math.sin(f * 127.1 + seed * 311.7) * 43758.5453;
     return x - Math.floor(x);
   };
-  const shade = 0.94 + rnd(5) * 0.06;
-  const warm = (rnd(7) - 0.5) * 0.03 + (k === 3 ? 0.018 : 0); // canines a touch deeper
+  const shade = 0.90 + rnd(5) * 0.09;
+  const warm = (rnd(7) - 0.5) * 0.045 + (k === 3 ? 0.024 : 0); // canines a touch deeper
   const colors = new Float32Array(pos.count * 3);
-  const cRoot = new THREE.Color(0.82, 0.70, 0.52);
-  const cNeck = new THREE.Color(0.93, 0.84, 0.66);
-  const cMid = new THREE.Color(0.99, 0.96, 0.89);
-  const cEdge = new THREE.Color(0.94, 0.98, 1.0); // translucent blue-white edge
+  const cRoot = new THREE.Color(0.80, 0.66, 0.46);
+  const cNeck = new THREE.Color(0.91, 0.80, 0.59);
+  const cMid = new THREE.Color(0.96, 0.90, 0.77);
+  const cEdge = new THREE.Color(0.93, 0.95, 0.90); // translucent ivory edge, not veneer blue-white
   const tmp = new THREE.Color();
   const span = Math.max(bb.max.y - bb.min.y, 1e-6);
   for (let i = 0; i < pos.count; i++) {
@@ -801,9 +807,9 @@ function paintEnamelGradient(geo: THREE.BufferGeometry, f: number) {
     else if (crown < 0.72) tmp.copy(cNeck).lerp(cMid, (crown - 0.42) / 0.3);
     else tmp.copy(cMid).lerp(cEdge, (crown - 0.72) / 0.28);
     // canine point emphasis: brighten the cusp tip band
-    if (k === 3 && crown > 0.86) tmp.lerp(new THREE.Color(1, 1, 1), (crown - 0.86) / 0.14 * 0.55);
+    if (k === 3 && crown > 0.86) tmp.lerp(new THREE.Color(0.97, 0.94, 0.86), (crown - 0.86) / 0.14 * 0.45);
     // faint vertical enamel mottling, deterministic per tooth
-    const m = 1 + 0.014 * Math.sin(pos.getX(i) * 2.3 + f) * Math.sin(pos.getY(i) * 3.1);
+    const m = 1 + 0.026 * Math.sin(pos.getX(i) * 2.3 + f) * Math.sin(pos.getY(i) * 3.1) + 0.012 * Math.sin(pos.getZ(i) * 4.1 + f * 2);
     colors[i * 3] = Math.min(1, tmp.r * shade * m + warm);
     colors[i * 3 + 1] = Math.min(1, tmp.g * shade * m);
     colors[i * 3 + 2] = Math.min(1, tmp.b * shade * m - warm * 0.6);
@@ -849,9 +855,9 @@ function ModelJaw({
           paintEnamelGradient(o.geometry, f);
           const k = f % 10;
           o.material.vertexColors = true;
-          o.material.roughness = k === 3 ? 0.2 : 0.27 + ((f * 37) % 10) * 0.012;
-          if ("clearcoat" in o.material) o.material.clearcoat = k === 3 ? 0.55 : 0.4;
-          if ("envMapIntensity" in o.material) o.material.envMapIntensity = k === 3 ? 1.0 : 0.75;
+          o.material.roughness = k === 3 ? 0.3 : 0.36 + ((f * 37) % 10) * 0.014;
+          if ("clearcoat" in o.material) o.material.clearcoat = k === 3 ? 0.35 : 0.24;
+          if ("envMapIntensity" in o.material) o.material.envMapIntensity = k === 3 ? 0.75 : 0.55;
           o.material.clipShadows = true;
         } else if (/^gum/i.test(o.name)) {
           o.material.clipShadows = true;
@@ -934,7 +940,7 @@ function ModelJaw({
           else if (s && issue === "disc") m.material.color.set("#D8C49A");
           else if (s && issue === "trauma") m.material.color.set("#B9AFA4");
           else if (s) m.material.color.set("#F3D9A4");
-          else m.material.color.set("#FFFFFF");
+          else m.material.color.set("#F6ECD8");
         }
         const op = xray ? Math.min(fx.opacity ?? 1, s ? 0.92 : 0.8) : fx.opacity ?? 1;
         m.material.transparent = op < 1;
@@ -1065,8 +1071,8 @@ function ModelTooth({
     const rawSize = bb.getSize(new THREE.Vector3());
     const ctr = bb.getCenter(new THREE.Vector3());
     geo.translate(-ctr.x, -ctr.y, -ctr.z);
-    // v15 Inspect presentation reshape (jaw model untouched): root-axis
-    // compressed to 0.72 about the neck (no carrot/needle root), crown
+    // v16 Inspect presentation reshape (jaw model untouched): root-axis
+    // compressed to 0.62 about the neck (no carrot/needle root), crown
     // widened slightly, incisal edge flattened mildly (anteriors).
     const k = f % 10;
     const crownDir = up ? -1 : 1; // toward crown tip along +a
@@ -1080,7 +1086,7 @@ function ModelTooth({
       let z = posA.getZ(i);
       let a = crownDir * y;
       if (a < aNeck) {
-        a = aNeck + (a - aNeck) * 0.72; // root compress
+        a = aNeck + (a - aNeck) * 0.62; // root compress
       } else {
         const t = Math.min(1, (a - aNeck) / Math.max(aTip - aNeck, 1e-6));
         const widen = 1 + 0.06 * t * t; // crown widen slightly
@@ -1105,9 +1111,9 @@ function ModelTooth({
     const neckYRaw = crownDir * aNeck - ctr2.y;
     const mat = found.material.clone();
     mat.vertexColors = true;
-    mat.roughness = f % 10 === 3 ? 0.2 : 0.28;
-    if ("clearcoat" in mat) mat.clearcoat = 0.45;
-    if ("envMapIntensity" in mat) mat.envMapIntensity = 0.9;
+    mat.roughness = f % 10 === 3 ? 0.3 : 0.37;
+    if ("clearcoat" in mat) mat.clearcoat = 0.26;
+    if ("envMapIntensity" in mat) mat.envMapIntensity = 0.6;
     const mesh = new THREE.Mesh(geo, mat);
     mesh.castShadow = true;
     mesh.receiveShadow = true;
@@ -1144,7 +1150,7 @@ function ModelTooth({
       if (issue === "disc") m.color.set("#D8C49A");
       else if (issue === "trauma") m.color.set("#B9AFA4");
       else if (xray) m.color.set("#EAF4FF");
-      else m.color.set("#FFFFFF");
+      else m.color.set("#F6ECD8");
     }
     m.emissive?.set(xray ? "#8FB4CC" : "#000000");
     if (m.emissiveIntensity !== undefined) m.emissiveIntensity = xray ? 0.42 : 0;
@@ -1155,7 +1161,7 @@ function ModelTooth({
   const scale = 6.4 / Math.max(size.y, 1e-6);
   const aspect = 1; // v14 uniform scale, true proportions
   const crownLen = size.y * scale * 0.52;
-  const rootLen = size.y * scale * 0.48; // already 0.72-compressed
+  const rootLen = size.y * scale * 0.44; // already 0.62-compressed
   const d: ToothDim = {
     w: size.x * scale * aspect * 0.85,
     d: size.z * scale * 0.85,
