@@ -113,7 +113,7 @@ const toothWorldPos = (f: number): THREE.Vector3 => {
 
 /* Issue -> physical modification on the tooth itself */
 const MOD: Record<string, Fx> = {
-  pulp: { opacity: 0.34 },
+  pulp: { opacity: 0.42 },
   abscess: { opacity: 0.62 },
   cyst: { opacity: 0.6 },
   impact: { tiltX: 0.58, opacity: 0.88 },
@@ -215,13 +215,13 @@ function FxMesh({
       return (
         <group>
           {/* Natural vascularized crimson pulp chamber & root canals (no neon glow) */}
-          <mesh position={[0, d.h * 0.38, 0]} scale={[d.w * 0.32, d.h * 0.28, d.d * 0.3]}>
+          <mesh position={[0, d.h * 0.34, 0]} scale={[d.w * 0.17, d.h * 0.15, d.d * 0.16]}>
             <sphereGeometry args={[1, 20, 16]} />
-            <meshStandardMaterial color="#B91C1C" roughness={0.45} />
+            <meshStandardMaterial color="#9E3540" roughness={0.45} />
           </mesh>
           {pulpGeos.map((g, i) => (
             <mesh key={i} geometry={g}>
-              <meshStandardMaterial color="#B91C1C" roughness={0.45} />
+              <meshStandardMaterial color="#9E3540" roughness={0.45} />
             </mesh>
           ))}
         </group>
@@ -598,20 +598,20 @@ function InternalHealthyPulp({ k, up, d }: { k: number; up: boolean; d: ToothDim
   useEffect(() => () => canals.forEach((g) => g.dispose()), [canals]);
   return (
     <group>
-      <mesh position={[0, d.h * 0.36, 0]} scale={[d.w * 0.3, d.h * 0.25, d.d * 0.28]}>
+      <mesh position={[0, d.h * 0.34, 0]} scale={[d.w * 0.17, d.h * 0.15, d.d * 0.16]}>
         <sphereGeometry args={[1, 28, 20]} />
-        <meshPhysicalMaterial color="#C4505F" emissive="#7E2432" emissiveIntensity={0.28} roughness={0.32} clearcoat={0.7} clearcoatRoughness={0.25} />
+        <meshPhysicalMaterial color="#A63D47" emissive="#5E1F28" emissiveIntensity={0.16} roughness={0.32} clearcoat={0.7} clearcoatRoughness={0.25} />
       </mesh>
       {/* Pulp horns reaching toward each cusp tip */}
       {(k >= 6 ? [[-0.42, -0.42], [0.42, -0.42], [-0.42, 0.42], [0.42, 0.42]] : k >= 4 ? [[0, -0.5], [0, 0.5]] : [[0, 0]]).map(([hx, hz], i) => (
-        <mesh key={`horn${i}`} position={[hx * d.w * 0.55, d.h * 0.58, hz * d.d * 0.55]} scale={[0.055, d.h * 0.16, 0.055]}>
+        <mesh key={`horn${i}`} position={[hx * d.w * 0.42, d.h * 0.5, hz * d.d * 0.42]} scale={[d.w * 0.045, d.h * 0.1, d.w * 0.045]}>
           <sphereGeometry args={[1, 14, 10]} />
-          <meshPhysicalMaterial color="#C4505F" emissive="#7E2432" emissiveIntensity={0.28} roughness={0.32} clearcoat={0.7} />
+          <meshPhysicalMaterial color="#A63D47" emissive="#5E1F28" emissiveIntensity={0.16} roughness={0.32} clearcoat={0.7} />
         </mesh>
       ))}
       {canals.map((g, i) => (
         <mesh key={i} geometry={g}>
-          <meshPhysicalMaterial color="#C4505F" emissive="#7E2432" emissiveIntensity={0.28} roughness={0.32} clearcoat={0.7} clearcoatRoughness={0.25} />
+          <meshPhysicalMaterial color="#A63D47" emissive="#5E1F28" emissiveIntensity={0.16} roughness={0.32} clearcoat={0.7} clearcoatRoughness={0.25} />
         </mesh>
       ))}
     </group>
@@ -850,13 +850,14 @@ function ModelJaw({
         const fx = s && issue ? MOD[issue] ?? {} : {};
         m.material.emissive?.set(s ? "#B68D40" : "#000000");
         if (m.material.emissiveIntensity !== undefined)
-          m.material.emissiveIntensity = s ? 0.38 : 0;
+          m.material.emissiveIntensity = s ? 0.55 : 0;
         if (m.material.color) {
           if (s && issue === "disc") m.material.color.set("#D8C49A");
           else if (s && issue === "trauma") m.material.color.set("#B9AFA4");
+          else if (s) m.material.color.set("#F3D9A4");
           else m.material.color.set("#FFFFFF");
         }
-        const op = xray && !s ? Math.min(fx.opacity ?? 1, 0.38) : fx.opacity ?? 1;
+        const op = xray && !s ? Math.min(fx.opacity ?? 1, 0.55) : fx.opacity ?? 1;
         m.material.transparent = op < 1;
         m.material.opacity = op;
         m.material.depthWrite = op >= 0.99;
@@ -865,14 +866,15 @@ function ModelJaw({
     );
     gums.forEach((m) => {
       m.material.transparent = xray;
-      m.material.opacity = xray ? 0.13 : 1;
+      m.material.opacity = xray ? 0.16 : 1;
       m.material.depthWrite = !xray;
       m.renderOrder = xray ? 3 : 0;
       m.material.needsUpdate = true;
     });
   }, [sel, issue, teeth, gums, xray]);
 
-  const t = sel ? teeth[sel] : null;
+  const selInArch = sel !== null && (archView === "full" || (archView === "upper") === sel < 30);
+  const t = sel && selInArch ? teeth[sel] : null;
   let ov = null;
   if (t && sel) {
     const s = t.box.getSize(new THREE.Vector3());
@@ -891,7 +893,7 @@ function ModelJaw({
         )}
         {/* selection ring around the crown */}
         <mesh position={[0, d.h * 0.45, 0]} rotation={[Math.PI / 2, 0, 0]} renderOrder={5}>
-          <torusGeometry args={[Math.max(s.x, s.z) * 0.58, 0.022, 10, 48]} />
+          <torusGeometry args={[Math.max(s.x, s.z) * 0.52, 0.03, 10, 48]} />
           <meshStandardMaterial color="#C98F22" emissive="#9A6A10" emissiveIntensity={0.5} roughness={0.35} transparent opacity={0.92} depthTest={false} />
         </mesh>
       </group>
@@ -936,12 +938,12 @@ function ModelTooth({
 }) {
   const scene = useJawScene(url);
   const up = f < 30;
-  const { mesh, size } = useMemo(() => {
+  const { mesh, size, quat } = useMemo(() => {
     let found: any = null;
     scene.traverse((o: any) => {
       if (o.isMesh && fdiOf(o) === f) found = o;
     });
-    if (!found) return { mesh: null, size: new THREE.Vector3(1, 2, 1) };
+    if (!found) return { mesh: null, size: new THREE.Vector3(1, 2, 1), quat: new THREE.Quaternion() };
     const geo = found.geometry.clone();
     geo.computeBoundingBox();
     const bb = geo.boundingBox!;
@@ -952,21 +954,39 @@ function ModelTooth({
     const mesh = new THREE.Mesh(geo, mat);
     mesh.castShadow = true;
     mesh.receiveShadow = true;
-    return { mesh, size };
+    // Orient by the tooth's own long axis (crown-tip centroid -> apex
+    // centroid) so anterior teeth present a flat incisal edge to the
+    // camera instead of a tilted fang/garlic-cone silhouette.
+    const pos = geo.attributes.position;
+    const tipC = new THREE.Vector3(); const apexC = new THREE.Vector3();
+    let tipN = 0; let apexN = 0;
+    for (let i = 0; i < pos.count; i++) {
+      const y = pos.getY(i);
+      if (up ? y < -size.y * 0.38 : y > size.y * 0.38) {
+        tipC.x += pos.getX(i); tipC.y += y; tipC.z += pos.getZ(i); tipN++;
+      } else if (up ? y > size.y * 0.38 : y < -size.y * 0.38) {
+        apexC.x += pos.getX(i); apexC.y += y; apexC.z += pos.getZ(i); apexN++;
+      }
+    }
+    const axis = apexC.multiplyScalar(1 / Math.max(apexN, 1))
+      .sub(tipC.multiplyScalar(1 / Math.max(tipN, 1))).normalize();
+    const quat = new THREE.Quaternion().setFromUnitVectors(
+      axis, new THREE.Vector3(0, up ? 1 : -1, 0));
+    return { mesh, size, quat };
   }, [scene, f]);
 
   useEffect(() => {
     if (!mesh) return;
     const m: any = mesh.material;
     const fx: Fx = issue ? MOD[issue] ?? {} : {};
-    const op = xray ? Math.min(fx.opacity ?? 1, 0.2) : fx.opacity ?? 1;
+    const op = xray ? Math.min(fx.opacity ?? 1, 0.36) : fx.opacity ?? 1;
     m.transparent = op < 1;
     m.opacity = op;
     m.depthWrite = op >= 0.99;
     if (m.color) {
       if (issue === "disc") m.color.set("#D8C49A");
       else if (issue === "trauma") m.color.set("#B9AFA4");
-      else if (xray) m.color.set("#C7D6DE");
+      else if (xray) m.color.set("#D7DEE2");
       else m.color.set("#FFFFFF");
     }
     m.needsUpdate = true;
@@ -982,7 +1002,7 @@ function ModelTooth({
   };
   const neckY = (up ? 1 : -1) * size.y * scale * 0.08;
   return (
-    <group>
+    <group quaternion={quat}>
       <primitive object={mesh} scale={scale} />
       <group position={[0, neckY, 0]} rotation={[0, 0, up ? Math.PI : 0]}>
         {issue && issue !== "wear" && (
@@ -1177,7 +1197,7 @@ function Scene({
                 url={model}
                 f={sel}
                 issue={issue}
-                xray={inspectStyle === "xray" || effectiveXray}
+                xray={inspectStyle === "xray"}
               />
             </Suspense>
           ) : (
@@ -1185,7 +1205,7 @@ function Scene({
               f={sel}
               sel
               issue={issue}
-              xrayEnamel={inspectStyle === "xray" || effectiveXray}
+              xrayEnamel={inspectStyle === "xray"}
               isolated
             />
           )
@@ -1364,7 +1384,7 @@ export default function JawViewer() {
   const [inspectStyle, setInspectStyle] = useState<"cutaway" | "whole" | "xray">("cutaway");
   const [showSocket, setShowSocket] = useState(true);
   const [showLabels, setShowLabels] = useState(false); // off by default: pins overlap the tooth
-  const [jawOpenDeg, setJawOpenDeg] = useState(6);
+  const [jawOpenDeg, setJawOpenDeg] = useState(3);
   const [xray, setXray] = useState(false);
   const [model, setModel] = useState<string | null>(null);
   const [cameraGoal, setCameraGoal] = useState<CameraGoal>(null);
@@ -1422,6 +1442,12 @@ export default function JawViewer() {
   };
 
   const switchArch = (next: "full" | "upper" | "lower") => {
+    // Clear a selection that the isolated arch does not contain, so no
+    // floating ring / wrong-arch label remains.
+    if (sel !== null && next !== "full" && (next === "upper") !== sel < 30) {
+      setSel(null);
+      setIssue(null);
+    }
     setArchView(next);
     if (next === "upper")
       setCameraGoal({ pos: new THREE.Vector3(0, -10.5, 10.5), target: new THREE.Vector3(0, 1.0, -0.2) });
@@ -1444,18 +1470,20 @@ export default function JawViewer() {
     const tooth = (model && modelPositionsRef.current[f]) || toothWorldPos(f);
     // Frame tooth + neighbours + gum: aim part-way toward the arch centre
     // and stay farther back so the model is never cropped.
-    const target = tooth.clone().lerp(new THREE.Vector3(0, tooth.y * 0.55, 0.1), 0.22);
+    const target = tooth.clone().lerp(new THREE.Vector3(0, tooth.y * 0.55, 0.1), 0.12);
     const outward = new THREE.Vector3(tooth.x, 0, tooth.z + 1.8).normalize();
     if (outward.lengthSq() < 0.01) outward.set(0, 0, 1);
     const pos = target
       .clone()
-      .addScaledVector(outward, 9.8)
+      .addScaledVector(outward, 8.2)
       .add(new THREE.Vector3(0, f < 30 ? -1.1 : 1.3, 0));
     setCameraGoal({ pos, target });
   };
 
   const resetView = (targetMode = mode) => {
     if (targetMode === "inspect") {
+      setExplode(0);
+      setShowLabels(false);
       setCameraGoal({
         pos: new THREE.Vector3(0, 0.8, 13.8),
         target: new THREE.Vector3(0, -0.1, 0),
@@ -1464,6 +1492,7 @@ export default function JawViewer() {
       // Reset always restores the full arch from the front and clears
       // X-Ray Gums, the selection highlight and any condition effect.
       setArchView("full");
+      setJawOpenDeg(3);
       setAutoRotate(false);
       setXray(false);
       setSel(null);
@@ -1792,7 +1821,7 @@ export default function JawViewer() {
                 type="range"
                 aria-label="Open jaw angle in degrees"
                 min={0}
-                max={28}
+                max={22}
                 value={jawOpenDeg}
                 onChange={(e) => setJawOpenDeg(+e.target.value)}
                 className="w-24 accent-[#B68D40]"
@@ -1809,9 +1838,9 @@ export default function JawViewer() {
                   key={p.label}
                   className="rounded-full border border-line bg-white px-2.5 py-1 text-[11px] hover:border-brass transition"
                   onClick={() => {
-                    if (p.label === "Upper teeth") setArchView("upper");
-                    else if (p.label === "Lower teeth") setArchView("lower");
-                    else if (p.label === "Front") setArchView("full");
+                    if (p.label === "Upper teeth") switchArch("upper");
+                    else if (p.label === "Lower teeth") switchArch("lower");
+                    else if (p.label === "Front") switchArch("full");
                     setCameraGoal({
                       pos: new THREE.Vector3(...p.pos),
                       target: new THREE.Vector3(...(p.target ?? [0, 0, 0])),

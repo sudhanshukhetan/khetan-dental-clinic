@@ -145,8 +145,8 @@ def ridge_geometry(parts, order, upper):
         apex = v[:, 1].max() if upper else v[:, 1].min()
         height = abs(apex - tip)
         # centre of the root mass, a little past mid-root toward the apex
-        cy = tip + (apex - tip) * (0.68 if upper else 0.60)
-        stations.append((cen, cy, max(size[0], size[2]) + (10.0 if upper else 8.0), height * (0.84 if upper else 0.86)))
+        cy = tip + (apex - tip) * (0.63 if upper else 0.56)
+        stations.append((cen, cy, max(size[0], size[2]) + (5.0 if upper else 4.0), height * (0.80 if upper else 0.88)))
     # Catmull-Rom sample the arch centreline
     pts = np.array([[c[0], cy, c[2]] for c, cy, _, _ in stations])
     widths = np.array([w for _, _, w, _ in stations])
@@ -165,9 +165,16 @@ def ridge_geometry(parts, order, upper):
             bulge = 1 + 0.05 * math.cos(t * math.pi * 2)
             samples.append((pos, w * bulge, h))
     samples.append((pts[-1], widths[-1], heights[-1]))
+    # extend centreline beyond wisdom teeth so taper happens past them,
+    # not over their roots
+    for _ in range(8):
+        d0 = samples[0][0] - samples[1][0]
+        samples.insert(0, (samples[0][0] + d0, samples[0][1], samples[0][2]))
+        d1 = samples[-1][0] - samples[-2][0]
+        samples.append((samples[-1][0] + d1, samples[-1][1], samples[-1][2]))
     # taper both posterior ends closed
-    for k in range(6):
-        f = (k + 1) / 7
+    for k in range(10):
+        f = (k + 1) / 11
         samples[k] = (samples[k][0], samples[k][1] * (0.35 + 0.65 * f), samples[k][2] * (0.45 + 0.55 * f))
         samples[-1 - k] = (samples[-1 - k][0], samples[-1 - k][1] * (0.35 + 0.65 * f), samples[-1 - k][2] * (0.45 + 0.55 * f))
     RING = 28
@@ -182,7 +189,7 @@ def ridge_geometry(parts, order, upper):
             sa, ca = math.sin(a), math.cos(a)
             # teardrop: full width over roots (sa>0 for upper), narrow at neck
             root_side = sa if upper else -sa
-            wscale = 0.40 + 0.60 * max(root_side, 0) ** 0.7
+            wscale = 0.72 + 0.28 * max(root_side, 0) ** 0.7
             off = normal * (ca * w / 2 * wscale) + np.array([0, sa * h / 2, 0])
             verts.append(pos + off)
     for i in range(len(samples) - 1):
@@ -197,13 +204,47 @@ def ridge_geometry(parts, order, upper):
         direction = pos - prev; direction[1] = 0
         direction /= max(np.linalg.norm(direction), 1e-9)
         ci = len(verts)
-        verts.append(pos + direction * 5.0)
+        verts.append(pos + direction * 2.0)
         base = end * RING
         for j in range(RING):
             a = base + j; b = base + (j + 1) % RING
             faces.append([ci, a, b] if flip else [ci, b, a])
     verts = np.array(verts); faces = np.array(faces)
     return verts, faces
+
+def reshape_gums(parts):
+    """Trim denture-like flange: BodyParts3D gingiva shells extend far
+    past the root apices (vestibule flange / chin blob). Soft-compress
+    shell beyond the apex line and pull it slightly inward; add rugae
+    bands to the anterior palate and raise the lower floor so the
+    trough is shallower. Roots stay covered by the ridge + shell."""
+    upper_apex = max(parts[f"tooth{f}"][0][:, 1].max() for f in TEETH if f < 30)
+    lower_apex = min(parts[f"tooth{f}"][0][:, 1].min() for f in TEETH if f >= 30)
+    for name, upper in (("gumUpper", True), ("gumLower", False)):
+        v, f, c, up = parts[name]
+        v = v.copy()
+        cen = v.mean(0)
+        if upper:
+            cap = upper_apex - 2.0
+            over = v[:, 1] > cap
+            v[over, 1] = cap + (v[over, 1] - cap) * 0.22
+            v[over, 0] = cen[0] + (v[over, 0] - cen[0]) * 0.94
+            v[over, 2] = cen[2] + (v[over, 2] - cen[2]) * 0.96
+            # palate rugae: transverse bands on anterior palate vault
+            palate = (np.abs(v[:, 0] - cen[0]) < 16) & (v[:, 2] > cen[2] + 2) & (v[:, 1] > cap - 14)
+            v[palate, 1] -= 0.55 * (0.5 + 0.5 * np.sin(v[palate, 2] * 1.55))
+        else:
+            cap = lower_apex + 2.0
+            over = v[:, 1] < cap
+            v[over, 1] = cap + (v[over, 1] - cap) * 0.22
+            v[over, 0] = cen[0] + (v[over, 0] - cen[0]) * 0.94
+            v[over, 2] = cen[2] + (v[over, 2] - cen[2]) * 0.96
+            # raise mouth floor (inside arch, low) -> shallower trough
+            floor = (np.abs(v[:, 0] - cen[0]) < 15) & (v[:, 1] < cap + 12)
+            v[floor, 1] += (cap + 12 - v[floor, 1]) * 0.18
+        parts[name] = (v, f, c, up)
+        print(name, "reshaped y", round(v[:,1].min(),1), round(v[:,1].max(),1))
+
 
 def main():
     zip_path = sys.argv[1] if len(sys.argv) > 1 else "/tmp/teethv6/isa99.zip"
@@ -250,6 +291,8 @@ def main():
         v[:, 1] += 3.0 if upper else -3.0
         parts[f"tooth{fdi}"] = (v, f2.copy(), c2.copy(), upper)
         print(f"wisdom {fdi}: derived from {second}, step {step:.1f}mm width {width:.1f}mm")
+
+    reshape_gums(parts)
 
     # Alveolar ridges over the roots (see ridge_geometry).
     for name, order, upper in (
