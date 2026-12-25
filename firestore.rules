@@ -46,9 +46,11 @@ service cloud.firestore {
 
     match /appointments/{id} {
       allow get: if true;
+      // No phone-number listing: patients fetch a single record by ID and
+      // the app additionally requires the matching mobile number. Listing
+      // is host / signed-in owner only (prevents phone enumeration).
       allow list: if isHost()
-        || (request.auth != null && resource.data.uid == request.auth.uid)
-        || (request.query.limit <= 15);
+        || (request.auth != null && resource.data.uid == request.auth.uid);
       allow delete: if isHost();
       allow update: if isHost() || (
         resource.data.status in ['Pending', 'Confirmed']
@@ -89,9 +91,11 @@ service cloud.firestore {
 
     match /queries/{id} {
       allow get: if true;
+      // No phone-number listing: patients fetch a single record by ID and
+      // the app additionally requires the matching mobile number. Listing
+      // is host / signed-in owner only (prevents phone enumeration).
       allow list: if isHost()
-        || (request.auth != null && resource.data.uid == request.auth.uid)
-        || (request.query.limit <= 15);
+        || (request.auth != null && resource.data.uid == request.auth.uid);
       allow update, delete: if isHost();
       allow create: if request.resource.data.keys().hasOnly(['name','phone','question','status','createdAt','uid'])
         && validOptionalUid()

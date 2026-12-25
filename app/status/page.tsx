@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import type { User } from "firebase/auth";
 import GoogleAuthButton from "@/components/GoogleAuthButton";
 import PatientInbox from "@/components/PatientInbox";
+import SiteFooter from "@/components/SiteFooter";
 
 export default function StatusPage() {
   const [user, setUser] = useState<User | null>(null);
@@ -17,6 +18,7 @@ export default function StatusPage() {
   }, []);
 
   return (
+    <>
     <main className="max-w-3xl mx-auto px-4 sm:px-5 py-7 pb-16 space-y-6">
       <div className="flex items-center justify-between flex-wrap gap-3">
         <Link href="/" className="pill !py-1.5 !px-4 !text-xs">
@@ -32,5 +34,7 @@ export default function StatusPage() {
 
       <PatientInbox user={user} initialId={initialId} />
     </main>
+    <SiteFooter />
+    </>
   );
 }

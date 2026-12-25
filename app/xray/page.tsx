@@ -2,9 +2,12 @@
 
 import Link from "next/link";
 import XrayAnalyzer from "@/components/XrayAnalyzer";
+import SiteFooter from "@/components/SiteFooter";
+import { CLINIC, whatsappUrl } from "@/lib/clinic";
 
 export default function XrayPage() {
   return (
+    <>
     <main className="max-w-7xl mx-auto px-4 sm:px-5 py-7 pb-16 overflow-x-hidden">
       <div className="flex items-center justify-between flex-wrap gap-3">
         <Link href="/" className="pill !py-1.5 !px-4 !text-xs">
@@ -22,19 +25,30 @@ export default function XrayPage() {
 
       <header className="text-center my-7 max-w-2xl mx-auto">
         <p className="text-brass tracking-widest text-xs uppercase font-medium">
-          Groq Vision AI · Patients &amp; Doctors
+          Educational AI screening · Not a diagnosis
         </p>
         <h1 className="font-display text-4xl sm:text-5xl font-semibold mt-2">
           AI Dental X-Ray Checker
         </h1>
         <p className="mt-2 text-sm sm:text-base opacity-80">
-          Upload a clear photo of a dental X-ray (OPG, IOPA, or bitewing). Get an
-          instant plain-language explanation for the <b>patient</b> and structured
-          clinical notes for the <b>doctor</b>.
+          Upload a clear photo of a dental X-ray (OPG, IOPA, or bitewing) for a
+          plain-language explanation of what may be visible. Always confirm with
+          Dr. Prachi in person — this tool cannot diagnose or rule out problems.
         </p>
       </header>
 
-      <XrayAnalyzer defaultView="both" />
+      <XrayAnalyzer defaultView="patient" />
+      <div className="card p-5 mt-6 text-center space-y-2">
+        <p className="font-display text-2xl font-semibold">Want Dr. Prachi to see your X-ray?</p>
+        <p className="text-sm opacity-80">{CLINIC.name}, {CLINIC.addressLine}. {CLINIC.hoursDisplay}.</p>
+        <div className="flex flex-wrap justify-center gap-2 pt-1">
+          <Link href="/#book" className="cta !py-2 !px-4 !text-xs">Book appointment</Link>
+          <a href={whatsappUrl("Hello Khetan Dental Care, I would like Dr. Prachi to review my dental X-ray.")} target="_blank" rel="noopener noreferrer" className="pill !py-1.5 !px-4 !text-xs">Send on WhatsApp</a>
+          <a href={CLINIC.phoneHref} className="pill !py-1.5 !px-4 !text-xs">Call {CLINIC.phoneDisplay}</a>
+        </div>
+      </div>
     </main>
+    <SiteFooter />
+    </>
   );
 }

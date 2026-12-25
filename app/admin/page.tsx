@@ -12,6 +12,7 @@ import {
   handleGoogleRedirect,
   signInWithGoogle,
 } from "@/lib/firebase";
+import { formatDateIN, formatDateTimeIN, formatTime12h } from "@/lib/format";
 import { onAuthStateChanged, signOut, type User } from "firebase/auth";
 import {
   type Row,
@@ -393,7 +394,7 @@ function Slots() {
             className="card p-3 flex justify-between items-center gap-2 flex-wrap"
           >
             <span className="text-sm">
-              <b>{s.date}</b> · {s.time} · {s.booked}/{s.capacity} booked{" "}
+              <b>{formatDateIN(s.date)}</b> · {formatTime12h(s.time)} · {s.booked}/{s.capacity} booked{" "}
               {!s.open && (
                 <span className="ml-1 rounded-full bg-amber-100 px-2 py-0.5 text-[11px] text-amber-900">
                   Blocked
@@ -542,7 +543,7 @@ function Appts() {
               {x.name} · {x.phone}
             </b>
             <span className="text-sm opacity-80">
-              {x.date} {x.time}
+              {formatDateTimeIN(String(x.date||""), String(x.time||""))}
             </span>
           </div>
           <div className="text-sm">
@@ -576,7 +577,7 @@ function Appts() {
               target="_blank"
               rel="noopener noreferrer"
               href={`https://wa.me/91${x.phone}?text=${encodeURIComponent(
-                `Khetan Dental Care update\nBooking ID: ${x.id}\nDate: ${x.date} at ${x.time}\nStatus: ${x.status}${
+                `Khetan Dental Care update\nBooking ID: ${x.id}\nWhen: ${formatDateTimeIN(String(x.date||""), String(x.time||""))}\nStatus: ${x.status}${
                   x.patientMessage ? `\nMessage from Dr. Prachi: ${x.patientMessage}` : ""
                 }\nCheck live status: https://khetan-dental-care.vercel.app/status?id=${x.id}`
               )}`}

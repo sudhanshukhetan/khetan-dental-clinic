@@ -58,47 +58,24 @@ function buildDemoResult(
 ): XrayAnalysisResult {
   const ageText = patientAge ? ` (Patient age provided: ${patientAge} yrs)` : "";
   const qNote = followUpQuestion
-    ? `Sample answer to "${followUpQuestion}": Live image-specific answers appear automatically when GROQ_API_KEY is configured.`
+    ? "This is a sample preview, so follow-up questions about your actual X-ray cannot be answered here yet. Please ask Dr. Prachi at the clinic."
     : undefined;
 
   return {
     mode: "demo",
-    model: "demo-preview (set GROQ_API_KEY for live Groq Vision AI)",
+    model: "sample-preview",
     isDentalXray: true,
     imageQuality: "good",
     imageQualityNote:
-      "Preview mode active — your uploaded image was NOT sent externally. Add GROQ_API_KEY to .env.local to analyze the actual X-ray.",
+      "Sample preview: your image was NOT analysed and was not sent anywhere. This shows the format only.",
     urgency: "review",
-    summary: `Sample ${xrayType} screening preview showing dual Patient and Doctor outputs.${ageText}`,
+    summary: `SAMPLE PREVIEW ONLY — this is not an analysis of your X-ray.${ageText} The AI checker is not switched on yet; please bring your X-ray to the clinic or send it on WhatsApp for Dr. Prachi to review.`,
     patientExplanation:
-      "This is a sample preview showing how an AI dental X-ray summary is presented. With live Groq AI connected, the tool describes only what appears visible on your X-ray photo and recommends an in-person dental check-up to confirm everything." +
+      "This sample shows how results will be presented once the AI checker is switched on. Nothing here describes your teeth. For a real opinion, book a check-up and bring the original X-ray." +
       (notes ? ` (Your notes: "${notes}")` : ""),
     doctorNotes:
-      "DEMO OUTPUT ONLY — No radiograph pixel analysis performed. Live mode reports visible radiographic observations, numbered ROI markers, per-finding confidence, and clinical verification steps.",
-    findings: [
-      {
-        area: "Sample Region 1 — Posterior Crown",
-        observation: "Example placeholder illustrating a marked region on the X-ray.",
-        severity: "moderate",
-        confidence: "medium",
-        region: { xPct: 38, yPct: 45 },
-        patientNote:
-          "Marked as Region 1 on the image so Dr. Prachi can inspect that crown area in person.",
-        clinicalNote:
-          "Inspect Region 1 for possible coronal/interproximal radiolucency; correlate clinically.",
-      },
-      {
-        area: "Sample Region 2 — Periapical Area",
-        observation: "Example placeholder illustrating a root-tip region marker.",
-        severity: "info",
-        confidence: "low",
-        region: { xPct: 62, yPct: 65 },
-        patientNote:
-          "Marked as Region 2 on the image for clinical verification during your visit.",
-        clinicalNote:
-          "Verify lamina dura continuity and PDL space around Region 2.",
-      },
-    ],
+      "SAMPLE OUTPUT ONLY — no radiograph analysis was performed on the uploaded image.",
+    findings: [],
     patientNextSteps: [
       "Book an in-person dental check-up so Dr. Prachi can examine your teeth and confirm this X-ray.",
       "Bring the original X-ray film or digital file to your appointment.",
@@ -140,7 +117,7 @@ export async function POST(req: NextRequest) {
   try {
     const body = await req.json().catch(() => null);
     if (!body || typeof body !== "object") {
-      return NextResponse.json({ error: "Invalid JSON request body." }, { status: 400 });
+      return NextResponse.json({ error: "That request could not be read. Please try uploading again." }, { status: 400 });
     }
 
     const imageDataUrl = typeof body.imageDataUrl === "string" ? body.imageDataUrl.trim() : "";
@@ -255,12 +232,11 @@ Respond ONLY with valid JSON matching this exact schema (no markdown fences, no 
 
     if (!groqRes.ok) {
       const errText = await groqRes.text().catch(() => "");
-      console.error("Groq API error:", groqRes.status, errText);
-      let msg = "Groq AI request failed. Please try again.";
-      if (groqRes.status === 401) msg = "Invalid GROQ_API_KEY in .env.local.";
-      else if (groqRes.status === 429) msg = "Groq rate limit reached. Please wait a moment and retry.";
+      console.error("Groq API error status:", groqRes.status); void errText;
+      let msg = "The AI checker could not analyse that image. Please try a clearer photo, or send your X-ray to the clinic on WhatsApp.";
+      if (groqRes.status === 429) msg = "The AI checker is busy right now. Please wait a moment and try again.";
       else if (groqRes.status === 400 || groqRes.status === 404) {
-        msg = `Groq rejected the request for model "${model}". Check GROQ_VISION_MODEL and image format.`;
+        msg = "That image could not be processed. Please upload a clear JPEG, PNG or WebP photo of the X-ray.";
       }
       return NextResponse.json(
         { error: msg },
@@ -360,7 +336,7 @@ Respond ONLY with valid JSON matching this exact schema (no markdown fences, no 
   } catch (err) {
     console.error("analyze-xray route error:", err);
     return NextResponse.json(
-      { error: "Unexpected server error while analyzing the X-ray." },
+      { error: "Something went wrong while analysing the X-ray. Please try again, or contact the clinic." },
       { status: 500 }
     );
   }

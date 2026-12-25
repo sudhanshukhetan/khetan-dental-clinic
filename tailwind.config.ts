@@ -8,8 +8,8 @@ const config = {
   theme: {
     extend: {
       colors: {
-        brass: "#B68D40",
-        "brass-dark": "#97722E",
+        brass: "#96702C",
+        "brass-dark": "#77571D",
         sage: "#DDE5DC",
         ink: "#1F2A24",
         cream: "#FAF7F2",

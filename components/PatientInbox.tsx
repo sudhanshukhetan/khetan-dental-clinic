@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { User } from "firebase/auth";
 import { validateIndianPhone } from "@/lib/phone";
 import PhoneInput from "@/components/PhoneInput";
+import { formatDateIN, formatDateTimeIN, formatTime12h } from "@/lib/format";
 import {
   type Row,
   type Slot,
@@ -13,9 +14,8 @@ import {
   reschedulePatientAppointment,
   subscribeOpenDates,
   subscribeOpenSlotsForDate,
-  subscribeRecordById,
-  subscribeRecordsByPhone,
   subscribeUserRecordsByUid,
+  subscribeVerifiedRecord,
 } from "@/lib/store";
 
 const STATUS_BADGE: Record<string, string> = {
@@ -90,7 +90,7 @@ function RecordCard({
       await reschedulePatientAppointment(row.id, phoneForAction, newDate, newSlot);
       setRescheduleOpen(false);
       setNewSlot(null);
-      setActionMsg(`Rescheduled to ${newDate} at ${newSlot.time} (Pending confirmation).`);
+      setActionMsg(`Rescheduled to ${formatDateTimeIN(newDate, newSlot.time)} (Pending confirmation).`);
     } catch (e) {
       setActionMsg(friendlyFirestoreError(e, "Could not reschedule appointment."));
     } finally {
@@ -110,7 +110,7 @@ function RecordCard({
           </p>
           <p className="font-medium text-sm mt-0.5">
             {isApt
-              ? `${row.service} — ${row.date} at ${row.time}`
+              ? `${row.service} — ${formatDateTimeIN(String(row.date||""), String(row.time||""))}`
               : row.question}
           </p>
         </div>
@@ -210,17 +210,19 @@ function RecordCard({
                   aria-pressed={newDate === d.date}
                   onClick={() => setNewDate(d.date)}
                 >
-                  {d.date} · {d.count} open
+                  {formatDateIN(d.date, false)} · {d.count} slot{d.count === 1 ? "" : "s"}
                 </button>
               ))}
             </div>
           )}
+          <label className="block text-xs font-medium text-ink/80">New date
           <input
             type="date"
-            className="inp sm:w-auto"
+            aria-label="New appointment date"
+            className="inp sm:w-auto mt-1"
             value={newDate}
             onChange={(e) => setNewDate(e.target.value)}
-          />
+          /></label>
           <div className="flex flex-wrap gap-2">
             {!slots.length && (
               <span className="text-xs opacity-70">No open slots on this date.</span>
@@ -233,7 +235,7 @@ function RecordCard({
                 aria-pressed={newSlot?.id === s.id}
                 onClick={() => setNewSlot(s)}
               >
-                {s.time} · {s.capacity - s.booked} left
+                {formatTime12h(s.time)}
               </button>
             ))}
           </div>
@@ -270,54 +272,26 @@ export default function PatientInbox({
     appointments: [],
     queries: [],
   });
-
-  const [mode, setMode] = useState<"phone" | "id">(initialId ? "id" : "phone");
+  // Privacy: a record is shown only when Booking/Query ID *and* the mobile
+  // number used for it are entered together. Phone-only lookup was removed.
   const [lookupId, setLookupId] = useState(initialId);
   const [lookupPhone, setLookupPhone] = useState("");
   const [lookupKind, setLookupKind] = useState<"appointment" | "query">("appointment");
-  const [activeIdLookup, setActiveIdLookup] = useState<{
-    id: string;
-    kind: "appointment" | "query";
-  } | null>(initialId ? { id: initialId, kind: "appointment" } : null);
-  const [activePhoneLookup, setActivePhoneLookup] = useState<string>("");
+  const [active, setActive] = useState<{ id: string; kind: "appointment" | "query"; phone: string } | null>(null);
   const [idRow, setIdRow] = useState<Row | null | undefined>(undefined);
-  const [phoneData, setPhoneData] = useState<{ appointments: Row[]; queries: Row[] } | null>(null);
   const [lookupErr, setLookupErr] = useState("");
+  const [attempts, setAttempts] = useState<number[]>([]);
+
+  useEffect(() => { if (initialId) setLookupId(initialId); }, [initialId]);
+  useEffect(() => subscribeUserRecordsByUid(user?.uid, setUidData), [user?.uid]);
 
   useEffect(() => {
-    if (initialId) {
-      setMode("id");
-      setLookupId(initialId);
-      setActiveIdLookup({ id: initialId, kind: "appointment" });
-    }
-  }, [initialId]);
-
-  useEffect(() => {
-    return subscribeUserRecordsByUid(user?.uid, setUidData);
-  }, [user?.uid]);
-
-  useEffect(() => {
-    if (!activeIdLookup) return;
+    if (!active) return;
     setLookupErr("");
     setIdRow(undefined);
-    return subscribeRecordById(
-      activeIdLookup.kind,
-      activeIdLookup.id,
-      (row) => setIdRow(row),
-      (msg) => setLookupErr(msg)
-    );
-  }, [activeIdLookup]);
-
-  useEffect(() => {
-    if (!activePhoneLookup) return;
-    setLookupErr("");
-    setPhoneData(null);
-    return subscribeRecordsByPhone(
-      activePhoneLookup,
-      (data) => setPhoneData(data),
-      (msg) => setLookupErr(msg)
-    );
-  }, [activePhoneLookup]);
+    return subscribeVerifiedRecord(active.kind, active.id, active.phone,
+      (row) => setIdRow(row), (msg) => setLookupErr(msg));
+  }, [active]);
 
   const signedInRecords = useMemo(() => {
     const list: { kind: "appointment" | "query"; row: Row }[] = [];
@@ -329,155 +303,81 @@ export default function PatientInbox({
   function handleLookup(e: React.FormEvent) {
     e.preventDefault();
     setLookupErr("");
-    if (mode === "phone") {
-      const phoneCheck = validateIndianPhone(lookupPhone);
-      if (phoneCheck.status !== "valid") {
-        return setLookupErr(phoneCheck.message || "Enter a valid 10-digit mobile number.");
-      }
-      setActiveIdLookup(null);
-      setActivePhoneLookup(phoneCheck.normalized);
-    } else {
-      const id = lookupId.trim();
-      if (!id) {
-        return setLookupErr("Please enter your Booking ID or Query ID.");
-      }
-      setActivePhoneLookup("");
-      setActiveIdLookup({ id, kind: lookupKind });
+    // Client-side throttle against guessing IDs (server OTP is still TODO).
+    const now = Date.now();
+    const recent = attempts.filter((x) => now - x < 10 * 60 * 1000);
+    if (recent.length >= 8) {
+      return setLookupErr("Too many attempts. Please wait a few minutes, or call the clinic for help.");
     }
+    const id = lookupId.trim();
+    const phoneCheck = validateIndianPhone(lookupPhone);
+    if (!id) return setLookupErr("Please enter your Booking ID or Query ID (shown when you booked).");
+    if (phoneCheck.status !== "valid") {
+      return setLookupErr(phoneCheck.message || "Enter the 10-digit mobile number used for this booking.");
+    }
+    setAttempts([...recent, now]);
+    setActive({ id, kind: lookupKind, phone: phoneCheck.normalized });
   }
 
   return (
     <section id="status" className="space-y-4">
       <div>
         {embedded ? (
-          <h2 className="font-display text-3xl font-semibold">
-            My Bookings &amp; Doctor Messages
-          </h2>
+          <h2 className="font-display text-3xl font-semibold">My Bookings &amp; Doctor Messages</h2>
         ) : (
-          <h1 className="font-display text-3xl sm:text-4xl font-semibold">
-            My Bookings &amp; Doctor Messages
-          </h1>
+          <h1 className="font-display text-3xl sm:text-4xl font-semibold">My Bookings &amp; Doctor Messages</h1>
         )}
         <p className="text-sm opacity-75 mt-1">
-          Check your appointment status, read messages from Dr. Prachi, reschedule, or cancel using <b>either</b> your 10-digit phone number or your Booking / Query ID.
-          {user ? ` Signed-in bookings for ${user.email} also appear below.` : ""}
+          For your privacy, enter <b>both</b> your Booking/Query ID <b>and</b> the mobile number used for it to check
+          status, read Dr. Prachi&apos;s message, reschedule, or cancel.
+          {user ? ` Bookings made while signed in as ${user.email} also appear below.` : ""}
         </p>
-      </div>
-
-      {/* Mode Switcher: By Phone Number OR By Booking/Query ID */}
-      <div className="inline-flex rounded-full border border-line bg-white p-1 shadow-sm">
-        <button
-          type="button"
-          className={`rounded-full px-4 py-1.5 text-xs font-medium transition ${
-            mode === "phone" ? "bg-brass text-white shadow-sm" : "opacity-75 hover:opacity-100"
-          }`}
-          onClick={() => {
-            setMode("phone");
-            setLookupErr("");
-          }}
-        >
-          By Phone Number
-        </button>
-        <button
-          type="button"
-          className={`rounded-full px-4 py-1.5 text-xs font-medium transition ${
-            mode === "id" ? "bg-brass text-white shadow-sm" : "opacity-75 hover:opacity-100"
-          }`}
-          onClick={() => {
-            setMode("id");
-            setLookupErr("");
-          }}
-        >
-          By Booking / Query ID
-        </button>
       </div>
 
       <form onSubmit={handleLookup} noValidate className="card p-4 sm:p-5 grid gap-3">
-        {mode === "phone" ? (
-          <div className="grid sm:grid-cols-[1fr_auto] gap-3 items-start">
-            <PhoneInput
-              value={lookupPhone}
-              onChange={setLookupPhone}
-              placeholder="Enter 10-digit mobile number"
-            />
-            <button type="submit" className="cta w-full sm:w-auto whitespace-nowrap">
-              Check Status
-            </button>
-          </div>
-        ) : (
-          <div className="grid sm:grid-cols-[160px_1fr_auto] gap-3 items-start">
-            <select
-              className="inp"
-              value={lookupKind}
-              onChange={(e) => setLookupKind(e.target.value as "appointment" | "query")}
-              aria-label="Record type"
-            >
-              <option value="appointment">Appointment ID</option>
-              <option value="query">Query ID</option>
+        <div className="grid sm:grid-cols-[170px_1fr] gap-3 items-start">
+          <div>
+            <label htmlFor="lookup-kind" className="block text-xs font-medium text-ink/80 mb-1">Record type</label>
+            <select id="lookup-kind" className="inp" value={lookupKind}
+              onChange={(e) => setLookupKind(e.target.value as "appointment" | "query")}>
+              <option value="appointment">Appointment</option>
+              <option value="query">Doctor query</option>
             </select>
-            <input
-              className="inp"
-              placeholder="Paste your Booking or Query ID…"
-              value={lookupId}
-              onChange={(e) => setLookupId(e.target.value)}
-            />
-            <button type="submit" className="cta w-full sm:w-auto whitespace-nowrap">
-              Check Status
-            </button>
           </div>
-        )}
+          <div>
+            <label htmlFor="lookup-id" className="block text-xs font-medium text-ink/80 mb-1">Booking / Query ID</label>
+            <input id="lookup-id" className="inp" placeholder="Paste your Booking or Query ID…"
+              autoComplete="off" value={lookupId} onChange={(e) => setLookupId(e.target.value)} />
+          </div>
+        </div>
+        <div className="grid sm:grid-cols-[1fr_auto] gap-3 items-end">
+          <PhoneInput label="Mobile number used for this booking" value={lookupPhone}
+            onChange={setLookupPhone} placeholder="10-digit mobile number" />
+          <button type="submit" className="cta w-full sm:w-auto whitespace-nowrap">Check status</button>
+        </div>
+        <p className="text-xs opacity-70">
+          Lost your Booking ID? Call or WhatsApp the clinic — we will verify your details and help.
+        </p>
       </form>
 
       {lookupErr && (
-        <p role="alert" className="text-xs rounded-xl bg-red-50 border border-red-200 px-3.5 py-2 text-red-700">
-          {lookupErr}
+        <p role="alert" className="text-xs rounded-xl bg-red-50 border border-red-200 px-3.5 py-2 text-red-700">{lookupErr}</p>
+      )}
+      {active && idRow === undefined && !lookupErr && (
+        <p role="status" className="text-xs opacity-70">Checking…</p>
+      )}
+      {active && idRow === null && !lookupErr && (
+        <p role="alert" className="text-xs rounded-xl bg-amber-50 border border-amber-200 px-3.5 py-2 text-amber-900">
+          No {active.kind} found with that ID and mobile number together. Please check both — the ID is case-sensitive.
         </p>
       )}
-
-      {/* Result for ID lookup */}
-      {activeIdLookup && idRow === null && !lookupErr && (
-        <p className="text-xs rounded-xl bg-amber-50 border border-amber-200 px-3.5 py-2 text-amber-900">
-          No {activeIdLookup.kind} found with ID <code className="font-mono">{activeIdLookup.id}</code>.
-        </p>
-      )}
-
-      {activeIdLookup && idRow && (
-        <RecordCard kind={activeIdLookup.kind} row={idRow} />
-      )}
-
-      {/* Results for Phone lookup */}
-      {activePhoneLookup && phoneData && !phoneData.appointments.length && !phoneData.queries.length && !lookupErr && (
-        <p className="text-xs rounded-xl bg-amber-50 border border-amber-200 px-3.5 py-2 text-amber-900">
-          No appointments or queries found for <b>{activePhoneLookup}</b>.
-        </p>
-      )}
-
-      {activePhoneLookup && phoneData && (phoneData.appointments.length > 0 || phoneData.queries.length > 0) && (
-        <div className="space-y-4">
-          {phoneData.appointments.filter((a) => !isPastBooking(a)).map((a) => (
-            <RecordCard key={`apt:${a.id}`} kind="appointment" row={a} verifiedPhone={activePhoneLookup} />
-          ))}
-          {phoneData.queries.map((q) => (
-            <RecordCard key={`qry:${q.id}`} kind="query" row={q} verifiedPhone={activePhoneLookup} />
-          ))}
-          {phoneData.appointments.some((a) => isPastBooking(a)) && (
-            <div className="space-y-2.5 pt-2">
-              <p className="text-xs font-semibold uppercase tracking-wider opacity-65">
-                Past Bookings
-              </p>
-              {phoneData.appointments.filter((a) => isPastBooking(a)).map((a) => (
-                <RecordCard key={`past:${a.id}`} kind="appointment" row={a} verifiedPhone={activePhoneLookup} />
-              ))}
-            </div>
-          )}
-        </div>
+      {active && idRow && (
+        <RecordCard kind={active.kind} row={idRow} verifiedPhone={active.phone} />
       )}
 
       {signedInRecords.length > 0 && (
         <div className="space-y-3 pt-2">
-          <h2 className="font-display text-2xl font-semibold">
-            Your Google Account Bookings &amp; Queries
-          </h2>
+          <h2 className="font-display text-2xl font-semibold">Your Google Account Bookings &amp; Queries</h2>
           {signedInRecords
             .filter(({ kind, row }) => kind !== "appointment" || !isPastBooking(row))
             .map(({ kind, row }) => (
@@ -485,9 +385,7 @@ export default function PatientInbox({
             ))}
           {signedInRecords.some(({ kind, row }) => kind === "appointment" && isPastBooking(row)) && (
             <div className="space-y-2.5 pt-2">
-              <p className="text-xs font-semibold uppercase tracking-wider opacity-65">
-                Past Bookings
-              </p>
+              <p className="text-xs font-semibold uppercase tracking-wider opacity-65">Past Bookings</p>
               {signedInRecords
                 .filter(({ kind, row }) => kind === "appointment" && isPastBooking(row))
                 .map(({ kind, row }) => (
