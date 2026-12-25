@@ -86,11 +86,14 @@ export default function AnatomyCutaway({
   issue,
   showSocket,
   showLabels,
+  explode = 0,
 }: {
   fdi: number;
   issue: string | null;
   showSocket: boolean;
   showLabels: boolean;
+  /** 0 = assembled, 1 = enamel / pulp / dentin / socket layers separated along +z. */
+  explode?: number;
 }) {
   const k = fdi % 10;
   const up = fdi < 30;
@@ -381,16 +384,16 @@ export default function AnatomyCutaway({
   ]);
 
   const pins: LayerInfo[] = [
-    { id: "enamel", label: "Enamel", pos: [crownW * 0.78, topH * 0.76, 0.08], desc: LAYER_INFO.enamel.desc, color: "#FAF7F0" },
-    { id: "dentin", label: "Dentin", pos: [-crownW * 0.52, topH * 0.42, 0.08], desc: LAYER_INFO.dentin.desc, color: "#DFBF75" },
-    { id: "pulp", label: "Pulp", pos: [0.02, topH * 0.25, 0.1], desc: LAYER_INFO.pulp.desc, color: "#C84B55" },
-    { id: "vessels", label: "Nerves & Vessels", pos: [0.05, -rootLen * 0.48, 0.1], desc: LAYER_INFO.vessels.desc, color: "#EAB308" },
-    { id: "cementum", label: "Cementum", pos: [crownW * 0.65, -rootLen * 0.26, 0.08], desc: LAYER_INFO.cementum.desc, color: "#E5D3AC" },
+    { id: "enamel", label: "Enamel", pos: [crownW * 1.35, topH * 0.92, 0.08], desc: LAYER_INFO.enamel.desc, color: "#FAF7F0" },
+    { id: "dentin", label: "Dentin", pos: [-crownW * 1.3, topH * 0.55, 0.08], desc: LAYER_INFO.dentin.desc, color: "#DFBF75" },
+    { id: "pulp", label: "Pulp", pos: [crownW * 1.25, topH * 0.18, 0.1], desc: LAYER_INFO.pulp.desc, color: "#C84B55" },
+    { id: "vessels", label: "Nerves & Vessels", pos: [-crownW * 1.35, -rootLen * 0.42, 0.1], desc: LAYER_INFO.vessels.desc, color: "#EAB308" },
+    { id: "cementum", label: "Cementum", pos: [crownW * 1.3, -rootLen * 0.3, 0.08], desc: LAYER_INFO.cementum.desc, color: "#E5D3AC" },
     ...(showSocket
       ? [
-          { id: "gingiva", label: "Gingiva (Gum)", pos: [-crownW * 1.05, 0.02, 0.08] as [number, number, number], desc: LAYER_INFO.gingiva.desc, color: "#E5838E" },
-          { id: "bone", label: "Alveolar Bone", pos: [crownW * 1.25, -rootLen * 0.65, 0.08] as [number, number, number], desc: LAYER_INFO.bone.desc, color: "#EADCC3" },
-          { id: "apex", label: "Apical Foramen", pos: [0, -rootLen - 0.06, 0.1] as [number, number, number], desc: LAYER_INFO.apex.desc, color: "#D62828" },
+          { id: "gingiva", label: "Gingiva (Gum)", pos: [-crownW * 1.55, 0.1, 0.08] as [number, number, number], desc: LAYER_INFO.gingiva.desc, color: "#E5838E" },
+          { id: "bone", label: "Alveolar Bone", pos: [crownW * 1.7, -rootLen * 0.72, 0.08] as [number, number, number], desc: LAYER_INFO.bone.desc, color: "#EADCC3" },
+          { id: "apex", label: "Apical Foramen", pos: [-crownW * 0.9, -rootLen - 0.18, 0.1] as [number, number, number], desc: LAYER_INFO.apex.desc, color: "#D62828" },
         ]
       : []),
   ];
@@ -398,11 +401,20 @@ export default function AnatomyCutaway({
   const pulpInflamed = issue === "pulp";
   const gumInflamed = issue === "gum";
 
+  const ghost = issue === "missing";
   return (
-    <group scale={2.35} position={[0, 0.4, 0]}>
+    <group
+      scale={2.35}
+      position={[0, 0.4, 0]}
+      rotation={[
+        issue === "impact" ? 0.42 : 0,
+        issue === "crowd" ? 0.55 : 0,
+        issue === "crowd" ? 0.12 : 0,
+      ]}
+    >
       {/* 1. Alveolar Bone Socket (Optional) */}
       {showSocket && (
-        <group>
+        <group position={[0, -explode * 0.22, -explode * 0.65]}>
           <mesh geometry={boneGeo} receiveShadow>
             <meshStandardMaterial
               color="#EADCC3"
@@ -433,8 +445,9 @@ export default function AnatomyCutaway({
               map={tex?.gumMap ?? null}
               bumpMap={tex?.gumBump ?? null}
               bumpScale={0.028}
-              roughness={gumInflamed ? 0.3 : 0.42}
-              clearcoat={0.5}
+              roughness={gumInflamed ? 0.28 : 0.36}
+              clearcoat={0.85}
+              clearcoatRoughness={0.22}
               side={THREE.DoubleSide}
             />
           </mesh>
@@ -448,6 +461,7 @@ export default function AnatomyCutaway({
       )}
 
       {/* 2. Cementum / Root outer wall + Dentin Core */}
+      <group>
       <mesh geometry={dentinGeo} castShadow>
         <meshStandardMaterial
           color="#DFC487"
@@ -461,20 +475,32 @@ export default function AnatomyCutaway({
           color="#FFFFFF"
           map={tex?.dentinCutMap ?? null}
           roughness={0.52}
+          transparent={ghost}
+          opacity={ghost ? 0.3 : 1}
         />
       </mesh>
+      </group>
 
       {/* 3. Enamel Outer Crown + Glossy Cut Edge */}
+      <group position={[0, explode * 0.16, explode * 0.75]}>
       <mesh geometry={enamelGeo} castShadow>
         <meshPhysicalMaterial
           color={issue === "disc" ? "#FFFFFF" : "#FFFDF8"}
           map={issue === "disc" ? tex?.enamelStainMap ?? null : tex?.enamelMap ?? null}
           bumpMap={tex?.enamelBump ?? null}
           bumpScale={0.012}
-          roughness={0.14}
+          roughness={0.13}
           clearcoat={1}
-          clearcoatRoughness={0.1}
+          clearcoatRoughness={0.07}
           reflectivity={0.95}
+          ior={1.62}
+          thickness={0.35}
+          attenuationColor="#F3E3BC"
+          attenuationDistance={1.4}
+          sheen={0.25}
+          sheenColor="#FFF6E0"
+          transparent={ghost}
+          opacity={ghost ? 0.3 : 1}
           side={THREE.DoubleSide}
         />
       </mesh>
@@ -483,10 +509,14 @@ export default function AnatomyCutaway({
           color={issue === "disc" ? "#C5A052" : "#F5F2EA"}
           roughness={0.18}
           clearcoat={0.9}
+          transparent={ghost}
+          opacity={ghost ? 0.3 : 1}
         />
       </mesh>
+      </group>
 
       {/* 4. Pulp Cavity (Natural Deep Crimson Interior) */}
+      <group position={[0, explode * 0.05, explode * 0.38]}>
       <mesh geometry={pulpCutGeo} position={[0, 0, 0.011]}>
         <meshStandardMaterial
           color={pulpInflamed ? "#B91C1C" : "#7F232E"}
@@ -509,6 +539,7 @@ export default function AnatomyCutaway({
           <meshStandardMaterial color="#B91C1C" roughness={0.42} />
         </mesh>
       )}
+      </group>
 
       {/* 6. Cross-Section Condition Overlays */}
       {issue === "decay" && (
@@ -572,6 +603,27 @@ export default function AnatomyCutaway({
             <meshStandardMaterial color="#1F1209" roughness={0.9} />
           </mesh>
         </group>
+      )}
+
+      {issue === "peri" && (
+        <mesh position={[crownW * 0.35, topH * 0.72, 0.05]} scale={[crownW * 0.62, topH * 0.34, 0.16]}>
+          <sphereGeometry args={[1, 22, 16]} />
+          <meshPhysicalMaterial color="#B53C45" roughness={0.34} clearcoat={0.7} transparent opacity={0.94} />
+        </mesh>
+      )}
+
+      {issue === "impact" && (
+        <mesh position={[0, topH * 0.98, -0.04]} scale={[crownW * 1.05, topH * 0.3, crownW * 0.8]}>
+          <sphereGeometry args={[1, 22, 16]} />
+          <meshStandardMaterial color="#E7D4B5" map={tex?.boneMap ?? null} roughness={0.85} transparent opacity={0.9} />
+        </mesh>
+      )}
+
+      {issue === "missing" && (
+        <mesh position={[0, topH * 0.2, 0.03]} rotation={[Math.PI / 2, 0, 0]}>
+          <torusGeometry args={[crownW * 0.85, 0.025, 10, 48]} />
+          <meshStandardMaterial color="#B68D40" roughness={0.5} transparent opacity={0.75} />
+        </mesh>
       )}
 
       {/* 7. Interactive Anatomical Pins */}

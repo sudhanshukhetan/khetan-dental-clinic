@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import type { User } from "firebase/auth";
 import { WA, clean, IS_FIREBASE_CONFIGURED } from "@/lib/firebase";
 import { SERVICES } from "@/lib/data";
+import { formatDateIN, formatDateTimeIN, formatTime12h } from "@/lib/format";
 import { validateIndianPhone } from "@/lib/phone";
 import PhoneInput from "@/components/PhoneInput";
 import GoogleAuthButton from "@/components/GoogleAuthButton";
@@ -15,6 +16,7 @@ import {
   friendlyFirestoreError,
   submitQuery,
   subscribeCollection,
+  subscribeRecordById,
   subscribeOpenDates,
   subscribeOpenSlotsForDate,
 } from "@/lib/store";
@@ -32,6 +34,10 @@ const Divider = () => (
   </svg>
 );
 
+const waUrl = (
+  text = "Hello Khetan Dental Care, I would like to book an appointment."
+) => `https://wa.me/${WA}?text=${encodeURIComponent(text)}`;
+
 function getLocalTodayISO() {
   const d = new Date();
   const y = d.getFullYear();
@@ -46,6 +52,7 @@ export default function Home() {
   const [services, setServices] = useState<[string, string][]>(SERVICES);
   const [user, setUser] = useState<User | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [selectedService, setSelectedService] = useState(SERVICES[0][0]);
 
   useEffect(() => {
     const f = () =>
@@ -72,7 +79,7 @@ export default function Home() {
       <nav className="sticky top-0 z-30 bg-cream/90 backdrop-blur-md border-b border-line/70">
         <div className="max-w-4xl mx-auto px-4 sm:px-5 py-3">
           <div className="flex items-center justify-between gap-2 text-xs">
-            <span className="text-brass font-semibold tracking-wider uppercase whitespace-nowrap">
+            <span className="text-brass-dark font-semibold tracking-wider uppercase whitespace-nowrap">
               Khetan Dental Care
             </span>
 
@@ -180,7 +187,7 @@ export default function Home() {
       <main className="max-w-4xl mx-auto px-4 sm:px-5 pb-28 md:pb-24">
 
       <header className="py-10 sm:py-14 text-center">
-        <p className="text-brass tracking-widest text-xs uppercase">
+        <p className="text-brass-dark tracking-widest text-xs uppercase font-medium">
           Raha New Chariali · Nagaon, Assam 782103
         </p>
         <h1 className="font-display text-4xl sm:text-6xl font-semibold mt-3 tracking-tight">
@@ -193,19 +200,24 @@ export default function Home() {
           <span className="size-1.5 rounded-full bg-emerald-600" aria-hidden />
           Open all days · 10:00 AM – 7:00 PM
         </p>
-        <div className="mt-6 flex flex-col sm:flex-row gap-2.5 sm:gap-3 justify-center">
-          <a href="#book" className="cta w-full sm:w-auto">
+        <div className="mt-6 flex flex-col items-center gap-3">
+          <a href="#book" className="cta w-full sm:w-auto !px-8 !py-3.5 !text-base shadow-md">
             Book appointment
           </a>
-          <Link href="/teeth" className="pill w-full sm:w-auto">
-            Interactive 3D Teeth Guide
-          </Link>
-          <Link href="/xray" className="pill w-full sm:w-auto">
-            AI X-Ray Checker
-          </Link>
-          <a href="tel:+919387601866" className="pill w-full sm:w-auto">
-            Call 9387601866
-          </a>
+          <div className="flex flex-wrap justify-center gap-x-4 gap-y-1 text-sm">
+            <a href="tel:+919387601866" className="underline decoration-brass/60 hover:text-brass-dark py-1">
+              Call +91 93876 01866
+            </a>
+            <a href={waUrl()} target="_blank" rel="noopener noreferrer" className="underline decoration-brass/60 hover:text-brass-dark py-1">
+              WhatsApp the clinic
+            </a>
+            <Link href="/teeth" className="underline decoration-brass/60 hover:text-brass-dark py-1">
+              3D Teeth Guide
+            </Link>
+            <Link href="/xray" className="underline decoration-brass/60 hover:text-brass-dark py-1">
+              AI X-Ray Checker
+            </Link>
+          </div>
         </div>
         {!IS_FIREBASE_CONFIGURED && (
           <p className="mt-5 inline-block rounded-full bg-sage/60 px-3.5 py-1 text-[11px] text-ink/80">
@@ -220,18 +232,29 @@ export default function Home() {
         <h2 className="font-display text-3xl font-semibold mb-1">
           Services &amp; treatments
         </h2>
-        <p className="text-sm opacity-70 mb-5">
-          Personalised dental care — treatment plan is confirmed after clinical examination.
+        <p className="text-sm opacity-80 mb-5">
+          Tap a treatment to book it. Personalised dental care — treatment plan is confirmed after clinical examination.
         </p>
         <div className="grid sm:grid-cols-2 gap-3">
           {services.map(([n]) => (
-            <div
+            <button
               key={n}
-              className="card p-4 flex items-center gap-3"
+              type="button"
+              onClick={() => {
+                setSelectedService(n);
+                document.getElementById("book")?.scrollIntoView({ behavior: "smooth" });
+              }}
+              className="card p-4 text-left hover:border-brass focus-visible:outline focus-visible:outline-2 focus-visible:outline-brass-dark transition group"
+              aria-label={`Book ${n}`}
             >
-              <span className="size-2 rounded-full bg-brass shrink-0" aria-hidden />
-              <span className="text-sm sm:text-base font-medium">{n}</span>
-            </div>
+              <span className="flex items-center gap-3">
+                <span className="size-2 rounded-full bg-brass shrink-0" aria-hidden />
+                <span className="text-sm sm:text-base font-medium">{n}</span>
+              </span>
+              <span className="block text-xs font-medium text-brass-dark mt-2 group-hover:underline">
+                Book this treatment →
+              </span>
+            </button>
           ))}
         </div>
         <p className="text-sm mt-3 opacity-80">
@@ -240,7 +263,7 @@ export default function Home() {
         <div className="grid sm:grid-cols-2 gap-4 mt-6">
           <div className="card p-5 flex flex-col justify-between gap-4 bg-sage/25 border-brass/30">
             <div>
-              <p className="text-brass uppercase tracking-widest text-[11px] font-medium">
+              <p className="text-brass-dark uppercase tracking-widest text-[11px] font-medium">
                 Interactive 3D guide
               </p>
               <h3 className="font-display text-2xl font-semibold mt-0.5">
@@ -257,7 +280,7 @@ export default function Home() {
 
           <div className="card p-5 flex flex-col justify-between gap-4 bg-cream border-brass/30">
             <div>
-              <p className="text-brass uppercase tracking-widest text-[11px] font-medium">
+              <p className="text-brass-dark uppercase tracking-widest text-[11px] font-medium">
                 Groq Vision AI · Patients &amp; Doctors
               </p>
               <h3 className="font-display text-2xl font-semibold mt-0.5">
@@ -318,7 +341,7 @@ export default function Home() {
 
       <Divider />
 
-      <Booking services={services} user={user} />
+      <Booking services={services} user={user} selectedService={selectedService} onServiceChange={setSelectedService} />
 
       <Divider />
 
@@ -330,9 +353,13 @@ export default function Home() {
 
       <Divider />
 
+      <Faqs />
+
+      <Divider />
+
       <VisitAndReviews />
 
-      <footer className="mt-16 text-center text-xs opacity-60 space-y-1">
+      <footer className="mt-16 text-center text-xs text-ink/70 space-y-1">
         <p>
           © Khetan Dental Care · Raha New Chariali, Near Assam Gramin Vikas Bank, Raha, Nagaon, Assam 782103 · Open all days, 10:00 AM – 7:00 PM
         </p>
@@ -363,7 +390,7 @@ export default function Home() {
             Call
           </a>
           <a
-            href={`https://wa.me/${WA}`}
+            href={waUrl()}
             target="_blank"
             rel="noopener noreferrer"
             className="pill !min-h-[42px] !px-2 !py-2 !text-xs"
@@ -379,16 +406,20 @@ export default function Home() {
 function Booking({
   services,
   user,
+  selectedService,
+  onServiceChange,
 }: {
   services: [string, string][];
   user: User | null;
+  selectedService: string;
+  onServiceChange: (s: string) => void;
 }) {
   const [minDate, setMinDate] = useState("");
   const [f, setF] = useState({
     name: "",
     phone: "",
     date: "",
-    service: SERVICES[0][0],
+    service: selectedService,
     notes: "",
     consent: false,
   });
@@ -422,6 +453,10 @@ function Booking({
       setF((prev) => (prev.name ? prev : { ...prev, name: user.displayName || "" }));
     }
   }, [user]);
+
+  useEffect(() => {
+    setF((prev) => ({ ...prev, service: selectedService }));
+  }, [selectedService]);
 
   const [slotsErr, setSlotsErr] = useState("");
 
@@ -477,12 +512,13 @@ function Booking({
         notes: f.notes,
         uid: user?.uid,
       });
-      const text = `Khetan Dental Care booking\nID: ${id}\nName: ${name}\nPhone: ${phone}\nService: ${f.service}\nDate: ${f.date} at ${sel.time}`;
-      const waUrl = `https://wa.me/${WA}?text=${encodeURIComponent(text)}`;
-      const smsBody = `Khetan Dental Care Booking\nID: ${id}\nDate: ${f.date} at ${sel.time}\nService: ${f.service}\nCheck/Cancel/Reschedule: https://khetan-dental-clinic.vercel.app/status?id=${id}`;
+      const when = formatDateTimeIN(f.date, sel.time);
+      const text = `Hello Khetan Dental Care, I have requested an appointment.\nBooking ID: ${id}\nName: ${name}\nPhone: ${phone}\nService: ${f.service}\nWhen: ${when}\nPlease confirm.`;
+      const bookingWaUrl = waUrl(text);
+      const smsBody = `Khetan Dental Care Booking\nID: ${id}\n${when}\nService: ${f.service}\nCheck/Cancel/Reschedule: https://khetan-dental-clinic.vercel.app/status?id=${id}`;
       const smsUrl = `sms:?&body=${encodeURIComponent(smsBody)}`;
-      setBookedInfo({ id, waUrl, smsUrl });
-      setMsg(`Appointment requested! Save your Booking ID: ${id}`);
+      setBookedInfo({ id, waUrl: bookingWaUrl, smsUrl });
+      setMsg(`Appointment requested for ${when}. It is Pending until the clinic confirms. Save your Booking ID: ${id}`);
       setSel(null);
       setFieldErrs({});
       setF((prev) => ({
@@ -506,15 +542,23 @@ function Booking({
 
   return (
     <section id="book">
-      <h2 className="font-display text-3xl font-semibold mb-4">
+      <h2 className="font-display text-3xl font-semibold mb-2">
         Book an appointment
       </h2>
+      <p className="text-sm opacity-80 mb-4">
+        Choose a date and one of the clinic&apos;s open slot times. Your request stays <b>Pending</b> until the
+        clinic confirms it. If no slot suits you,{" "}
+        <a className="underline decoration-brass/60 hover:text-brass-dark" href={waUrl("Hello Khetan Dental Care, I could not find a suitable online slot. Please help me book an appointment.")} target="_blank" rel="noopener noreferrer">WhatsApp us</a>{" "}
+        or call <a className="underline decoration-brass/60 hover:text-brass-dark" href="tel:+919387601866">+91 93876 01866</a>.
+      </p>
       <form onSubmit={submit} noValidate className="card p-5 sm:p-6 grid gap-3.5">
         <div className="grid sm:grid-cols-2 gap-3.5">
           <div>
+            <label htmlFor="book-name" className="block text-xs font-medium text-ink/80 mb-1">Full name</label>
             <input
+              id="book-name" autoComplete="name" aria-invalid={!!fieldErrs.name}
               className={`inp ${fieldErrs.name ? "border-red-500" : ""}`}
-              placeholder="Full name"
+              placeholder="e.g. Priya Sharma"
               maxLength={80}
               value={f.name}
               onChange={(e) => {
@@ -530,12 +574,13 @@ function Booking({
           </div>
           <div>
             <PhoneInput
+              label="Mobile number (10-digit)"
               value={f.phone}
               onChange={(phone) => {
                 setF({ ...f, phone });
                 if (fieldErrs.phone) setFieldErrs({ ...fieldErrs, phone: undefined });
               }}
-              placeholder="Phone (10-digit mobile)"
+              placeholder="e.g. 93876 01866"
             />
             {fieldErrs.phone && validateIndianPhone(f.phone).status === "empty" && (
               <p role="alert" className="mt-1 text-xs text-red-600">
@@ -545,27 +590,27 @@ function Booking({
           </div>
         </div>
         <div className="grid sm:grid-cols-2 gap-3.5">
-          <select
-            className="inp"
-            value={f.service}
-            onChange={(e) => setF({ ...f, service: e.target.value })}
-          >
-            {services.map(([n]) => (
-              <option key={n}>{n}</option>
-            ))}
-          </select>
-          <input
-            className="inp"
-            type="date"
-            min={minDate}
-            value={f.date}
-            onChange={(e) => setF({ ...f, date: e.target.value })}
-          />
+          <div>
+            <label htmlFor="book-service" className="block text-xs font-medium text-ink/80 mb-1">Treatment</label>
+            <select id="book-service" className="inp" value={f.service}
+              onChange={(e) => { setF({ ...f, service: e.target.value }); onServiceChange(e.target.value); }}>
+              {services.map(([n]) => (
+                <option key={n} value={n}>{n}</option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label htmlFor="book-date" className="block text-xs font-medium text-ink/80 mb-1">
+              Preferred date{f.date ? <span className="font-normal opacity-80"> · {formatDateIN(f.date)}</span> : null}
+            </label>
+            <input id="book-date" className="inp" type="date" min={minDate} value={f.date}
+              onChange={(e) => setF({ ...f, date: e.target.value })} />
+          </div>
         </div>
         <div>
           {openDates.length > 0 && (
             <div className="mb-3">
-              <p className="text-xs font-medium opacity-70 mb-1.5">
+              <p className="text-xs font-medium text-ink/80 mb-1.5">
                 Upcoming open dates
               </p>
               <div className="flex flex-wrap gap-1.5">
@@ -577,14 +622,14 @@ function Booking({
                     aria-pressed={f.date === d.date}
                     onClick={() => setF({ ...f, date: d.date })}
                   >
-                    {d.date} · {d.count} open
+                    {formatDateIN(d.date, false)}
                   </button>
                 ))}
               </div>
             </div>
           )}
-          <p className="text-xs font-medium opacity-70 mb-2">
-            Available time slots
+          <p className="text-xs font-medium text-ink/80 mb-2" id="slot-label">
+            Available time slots{f.date ? ` on ${formatDateIN(f.date)}` : ""}
           </p>
           <div className="grid grid-cols-2 sm:flex sm:flex-wrap gap-2">
             {slotsErr && (
@@ -593,8 +638,9 @@ function Booking({
               </span>
             )}
             {f.date && !slotsErr && !slots.length && (
-              <span className="col-span-2 text-sm opacity-70">
-                No open slots on this date.
+              <span className="col-span-2 text-sm opacity-80">
+                No open online slots on {formatDateIN(f.date)}. Try another date above, or{" "}
+                <a className="underline" href={waUrl(`Hello Khetan Dental Care, are there any appointments available on ${formatDateIN(f.date)}?`)} target="_blank" rel="noopener noreferrer">ask on WhatsApp</a>.
               </span>
             )}
             {slots.map((s) => (
@@ -608,7 +654,7 @@ function Booking({
                   if (fieldErrs.slot) setFieldErrs({ ...fieldErrs, slot: undefined });
                 }}
               >
-                {s.time} · {s.capacity - s.booked} left
+                {formatTime12h(s.time)}
               </button>
             ))}
           </div>
@@ -618,14 +664,18 @@ function Booking({
             </p>
           )}
         </div>
-        <textarea
-          className="inp"
-          rows={3}
-          maxLength={500}
-          placeholder="Chief complaint / notes (optional)"
-          value={f.notes}
-          onChange={(e) => setF({ ...f, notes: e.target.value })}
-        />
+        <div>
+          <label htmlFor="book-notes" className="block text-xs font-medium text-ink/80 mb-1">Chief complaint / notes (optional)</label>
+          <textarea
+            id="book-notes"
+            className="inp"
+            rows={3}
+            maxLength={500}
+            placeholder="e.g. Pain in lower right tooth since 2 days"
+            value={f.notes}
+            onChange={(e) => setF({ ...f, notes: e.target.value })}
+          />
+        </div>
         <div>
           <label className="text-sm flex gap-2 items-start cursor-pointer">
             <input
@@ -710,6 +760,13 @@ function Ask({ user }: { user: User | null }) {
   const [q, setQ] = useState({ name: "", phone: "", question: "" });
   const [m, setM] = useState("");
   const [busy, setBusy] = useState(false);
+  const [errs, setErrs] = useState<{ name?: string; phone?: string; question?: string }>({});
+  // Optimistic/pending copy shown the moment Send is tapped, then confirmed
+  // with the real ID; afterwards we subscribe to that query so the doctor's
+  // status/reply appears here live (Firestore onSnapshot when configured,
+  // same-browser local updates otherwise).
+  const [pending, setPending] = useState<{ question: string; id?: string } | null>(null);
+  const [live, setLive] = useState<{ status?: string; reply?: string } | null>(null);
 
   useEffect(() => {
     if (user?.displayName) {
@@ -717,14 +774,26 @@ function Ask({ user }: { user: User | null }) {
     }
   }, [user]);
 
+  useEffect(() => {
+    if (!pending?.id) return;
+    return subscribeRecordById("query", pending.id, (row) => {
+      if (row) setLive({ status: String(row.status || "New"), reply: row.reply ? String(row.reply) : undefined });
+    });
+  }, [pending?.id]);
+
   async function send(e: React.FormEvent) {
     e.preventDefault();
     setM("");
     const phoneCheck = validateIndianPhone(q.phone);
-    if (phoneCheck.status !== "valid") {
-      return setM(phoneCheck.message || "Please enter a valid 10-digit mobile number.");
-    }
+    const next: typeof errs = {};
+    if (!q.name.trim()) next.name = "Please enter your name.";
+    if (phoneCheck.status !== "valid") next.phone = phoneCheck.message || "Enter a valid 10-digit mobile number.";
+    if (!q.question.trim()) next.question = "Please write your question.";
+    setErrs(next);
+    if (Object.keys(next).length) return setM("Please fix the highlighted fields above.");
     setBusy(true);
+    setLive(null);
+    setPending({ question: q.question.trim() });
     try {
       const qid = await submitQuery({
         name: q.name,
@@ -732,11 +801,15 @@ function Ask({ user }: { user: User | null }) {
         question: q.question,
         uid: user?.uid,
       });
+      setPending({ question: q.question.trim(), id: qid });
       setM(
-        `Sent (ID ${qid}). Check replies anytime on the Status page with your ID and phone number.`
+        IS_FIREBASE_CONFIGURED
+          ? `Sent live to the Doctor Portal (ID ${qid}). Check replies anytime on the Status page with your ID and phone number.`
+          : `Saved in this browser only (ID ${qid}) — Firebase is not configured, so the doctor will not see it here yet. Please also WhatsApp or call the clinic.`
       );
       setQ({ name: "", phone: "", question: "" });
     } catch (err: any) {
+      setPending(null);
       setM(
         friendlyFirestoreError(
           err,
@@ -750,41 +823,56 @@ function Ask({ user }: { user: User | null }) {
 
   return (
     <section id="ask">
-      <h2 className="font-display text-3xl font-semibold mb-4">
+      <h2 className="font-display text-3xl font-semibold mb-2">
         Ask the Doctor
       </h2>
-      <form onSubmit={send} className="card p-5 sm:p-6 grid gap-3.5">
+      <p className="text-sm opacity-80 mb-2">
+        For non-urgent questions. For severe pain, swelling or bleeding, call{" "}
+        <a className="underline" href="tel:+919387601866">+91 93876 01866</a> instead.
+      </p>
+      <p className="mb-4">
+        <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-white px-3 py-1 text-[11px] font-medium text-ink/80">
+          <span className={`size-1.5 rounded-full ${IS_FIREBASE_CONFIGURED ? "bg-emerald-600 animate-pulse" : "bg-amber-500"}`} aria-hidden />
+          {IS_FIREBASE_CONFIGURED
+            ? "Live — sent questions appear instantly in the Doctor Portal"
+            : "Local preview — questions are saved in this browser only; use WhatsApp or call to reach the clinic"}
+        </span>
+      </p>
+      <form onSubmit={send} noValidate className="card p-5 sm:p-6 grid gap-3.5">
         <div className="grid sm:grid-cols-2 gap-3.5">
-          <input
-            className="inp"
-            placeholder="Name"
-            maxLength={80}
-            value={q.name}
-            onChange={(e) => setQ({ ...q, name: e.target.value })}
-            required
-          />
-          <PhoneInput
-            value={q.phone}
-            onChange={(phone) => setQ({ ...q, phone })}
-            placeholder="Phone (10-digit mobile)"
-          />
+          <div>
+            <label htmlFor="ask-name" className="block text-xs font-medium text-ink/80 mb-1">Your name</label>
+            <input id="ask-name" autoComplete="name" aria-invalid={!!errs.name}
+              className={`inp ${errs.name ? "border-red-500" : ""}`}
+              placeholder="e.g. Priya Sharma" maxLength={80} value={q.name}
+              onChange={(e) => { setQ({ ...q, name: e.target.value }); setErrs({ ...errs, name: undefined }); }} />
+            {errs.name && <p role="alert" className="mt-1 text-xs text-red-600">{errs.name}</p>}
+          </div>
+          <div>
+            <PhoneInput label="Mobile number (10-digit)" value={q.phone}
+              onChange={(phone) => { setQ({ ...q, phone }); setErrs({ ...errs, phone: undefined }); }}
+              placeholder="e.g. 93876 01866" />
+            {errs.phone && validateIndianPhone(q.phone).status === "empty" && (
+              <p role="alert" className="mt-1 text-xs text-red-600">{errs.phone}</p>
+            )}
+          </div>
         </div>
-        <textarea
-          className="inp"
-          rows={3}
-          maxLength={1000}
-          placeholder="Your question"
-          value={q.question}
-          onChange={(e) => setQ({ ...q, question: e.target.value })}
-          required
-        />
+        <div>
+          <label htmlFor="ask-question" className="block text-xs font-medium text-ink/80 mb-1">Your question</label>
+          <textarea id="ask-question" aria-invalid={!!errs.question}
+            className={`inp ${errs.question ? "border-red-500" : ""}`}
+            rows={3} maxLength={1000} placeholder="e.g. My wisdom tooth hurts when I chew. Should I get it removed?"
+            value={q.question}
+            onChange={(e) => { setQ({ ...q, question: e.target.value }); setErrs({ ...errs, question: undefined }); }} />
+          {errs.question && <p role="alert" className="mt-1 text-xs text-red-600">{errs.question}</p>}
+        </div>
         <div className="flex gap-3 flex-wrap items-center">
           <button className="cta" disabled={busy}>
             {busy ? "Sending..." : "Send query"}
           </button>
           <a
             className="pill"
-            href={`https://wa.me/${WA}`}
+            href={waUrl(q.question.trim() ? `Hello Khetan Dental Care, I have a question: ${q.question.trim()}` : "Hello Khetan Dental Care, I have a question.")}
             target="_blank"
             rel="noopener noreferrer"
           >
@@ -794,6 +882,21 @@ function Ask({ user }: { user: User | null }) {
             Call
           </a>
         </div>
+        {pending && (
+          <div role="status" className="text-sm rounded-xl border border-brass/35 bg-cream px-3.5 py-2.5 space-y-1">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-brass-dark">
+              {pending.id
+                ? `Your question · ${live?.status || "New"}${IS_FIREBASE_CONFIGURED ? " · live" : " · saved locally"}`
+                : "Sending your question…"}
+            </p>
+            <p>{pending.question}</p>
+            {live?.reply && (
+              <p className="rounded-lg bg-sage/40 px-3 py-2">
+                <b>Reply from Dr. Prachi Khetan:</b> {live.reply}
+              </p>
+            )}
+          </div>
+        )}
         {m && (
           <div
             role="status"
@@ -806,6 +909,43 @@ function Ask({ user }: { user: User | null }) {
           </div>
         )}
       </form>
+    </section>
+  );
+}
+
+const FAQS: [string, string][] = [
+  ["Do I need an appointment, or can I just walk in?",
+   "Booking ahead is recommended so your slot is held for you. If you are in pain, call or WhatsApp the clinic first and we will advise on the earliest option."],
+  ["What should I bring to my first visit?",
+   "Bring any previous dental X-rays, prescriptions, or medical reports you have, and tell the doctor about ongoing medical conditions, medicines, or allergies."],
+  ["What should I do if a tooth is knocked out?",
+   "General first aid: hold the tooth by the crown (not the root), rinse briefly without scrubbing if dirty, and try to place it back in the socket or keep it in milk or saliva. Reach a dentist as fast as possible — ideally within 30–60 minutes. For bleeding that will not stop, facial swelling, or difficulty breathing or swallowing, seek emergency medical care immediately."],
+  ["What if I have severe tooth pain or swelling?",
+   "Call the clinic on +91 93876 01866 during opening hours (10:00 AM – 7:00 PM, all days). Outside hours, or with fever, spreading swelling, or trouble opening your mouth or breathing, go to the nearest hospital emergency."],
+  ["What if a filling or crown comes out, or a tooth breaks?",
+   "General first aid: keep the broken piece if you can, rinse your mouth gently with lukewarm water, avoid chewing on that side, and contact a dentist promptly. Seek urgent care if there is severe pain, bleeding, or a sharp edge cutting your tongue or cheek."],
+  ["How do I cancel or reschedule?",
+   "Use My Bookings & Status below, or call or WhatsApp the clinic. Please tell us as early as you can so another patient can use the slot."],
+];
+
+function Faqs() {
+  return (
+    <section id="faqs" className="space-y-4">
+      <h2 className="font-display text-3xl font-semibold">FAQs &amp; emergencies</h2>
+      <div className="grid gap-2.5">
+        {FAQS.map(([q, a]) => (
+          <details key={q} className="card px-4 py-3 group">
+            <summary className="cursor-pointer text-sm font-medium list-none flex justify-between gap-3">
+              <span>{q}</span>
+              <span aria-hidden className="text-brass-dark group-open:rotate-45 transition">+</span>
+            </summary>
+            <p className="text-sm opacity-80 leading-relaxed mt-2">{a}</p>
+          </details>
+        ))}
+      </div>
+      <p className="text-xs text-ink/70">
+        Emergency guidance above is general information, not medical advice for your specific case.
+      </p>
     </section>
   );
 }
@@ -848,7 +988,7 @@ function VisitAndReviews() {
           </div>
           <div className="p-5 sm:p-6 flex flex-col justify-between gap-4 text-sm">
             <div className="space-y-2">
-              <p className="text-brass uppercase tracking-widest text-xs font-medium">
+              <p className="text-brass-dark uppercase tracking-widest text-xs font-medium">
                 Khetan Dental Care
               </p>
               <p className="font-medium leading-relaxed">
@@ -874,7 +1014,7 @@ function VisitAndReviews() {
                 Open in Google Maps
               </a>
               <a
-                href={`https://wa.me/${WA}`}
+                href={waUrl("Hello Khetan Dental Care, I need directions to the clinic.")}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="pill !py-1.5 !px-4 !text-xs"

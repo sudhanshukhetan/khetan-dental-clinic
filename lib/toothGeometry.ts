@@ -115,10 +115,10 @@ function buildCrownGeometry(k: number, worn = false, abraded = false): THREE.Buf
   const uvs: number[] = [];
   const indices: number[] = [];
 
-  const cNeck = new THREE.Color("#E5D1A4");
-  const cMid = new THREE.Color("#F8F4EA");
-  const cIncisal = new THREE.Color("#E9EEEF");
-  const cGroove = new THREE.Color("#D6C6A5");
+  const cNeck = new THREE.Color("#F3E8CC");
+  const cMid = new THREE.Color("#FFFFFF");
+  const cIncisal = new THREE.Color("#EDF3F4");
+  const cGroove = new THREE.Color("#C9B184");
   const tmpColor = new THREE.Color();
 
   for (let iv = 0; iv <= segV; iv++) {
@@ -169,7 +169,16 @@ function buildCrownGeometry(k: number, worn = false, abraded = false): THREE.Buf
         y += incisalArch * smoothstep(0.6, 1, v) * height;
         // Very soft rounded incisal mamelons (only slightly visible on healthy unworn incisor)
         if (!worn) {
-          y += 0.012 * Math.cos(c * Math.PI * 2.5) * smoothstep(0.85, 1, v);
+          // Three mamelon lobes (mesial / central / distal) on the incisal edge
+          const mamelon =
+            Math.exp(-Math.pow((c + 0.55) / 0.3, 2)) +
+            Math.exp(-Math.pow(c / 0.3, 2)) +
+            Math.exp(-Math.pow((c - 0.55) / 0.3, 2));
+          y += 0.02 * mamelon * smoothstep(0.82, 1, v);
+          grooveFactor = Math.max(
+            grooveFactor,
+            0.35 * Math.exp(-Math.pow((Math.abs(c) - 0.28) / 0.09, 2)) * smoothstep(0.3, 0.9, v) * Math.max(0, s)
+          );
         }
         // Slight CEJ cervical line scallop
         y -= 0.045 * Math.abs(s) * (1 - smoothstep(0, 0.25, v));
@@ -200,7 +209,7 @@ function buildCrownGeometry(k: number, worn = false, abraded = false): THREE.Buf
         }
         // Characteristic pointed cusp peak at tip
         if (!worn) {
-          const cuspPeak = Math.pow(Math.max(0, 1 - Math.abs(c) * 1.05), 1.2) * 0.14;
+          const cuspPeak = Math.pow(Math.max(0, 1 - Math.abs(c - 0.1) * (c < 0.1 ? 1.35 : 0.9)), 1.2) * 0.15;
           y += cuspPeak * smoothstep(0.6, 1, v);
         }
         y -= 0.04 * Math.abs(s) * (1 - smoothstep(0, 0.25, v));
@@ -219,12 +228,15 @@ function buildCrownGeometry(k: number, worn = false, abraded = false): THREE.Buf
         const nx = x / rx0;
         const nz = z / rz0;
         const env = smoothstep(0.62, 1, v);
-        const buccalCusp = 0.16 * Math.exp(-(nx * nx * 1.4 + Math.pow(nz - 0.58, 2) * 4.5));
-        const lingualCusp = 0.125 * Math.exp(-(nx * nx * 1.6 + Math.pow(nz + 0.58, 2) * 5.0));
-        const groove = -0.095 * Math.exp(-Math.pow(nz / 0.24, 2)) * (1 - Math.min(1, nx * nx * 0.8));
+        const buccalCusp = 0.17 * Math.exp(-(nx * nx * 1.4 + Math.pow(nz - 0.58, 2) * 4.5));
+        const lingualCusp =
+          (k === 4 ? 0.1 : 0.135) * Math.exp(-(nx * nx * 1.6 + Math.pow(nz + 0.58, 2) * 5.0));
+        const groove = -0.1 * Math.exp(-Math.pow(nz / 0.22, 2)) * (1 - Math.min(1, nx * nx * 0.8));
+        const centralPit = -0.05 * Math.exp(-(nx * nx + nz * nz) * 6.0);
+        const marginalRidges = 0.045 * Math.exp(-Math.pow((Math.abs(nx) - 0.78) / 0.2, 2));
         const rim = 0.055 * Math.pow(Math.min(1, Math.hypot(nx, nz * 0.9)), 2.2);
 
-        y += env * (worn ? groove * 0.35 + rim * 0.2 : buccalCusp + lingualCusp + groove + rim);
+        y += env * (worn ? groove * 0.35 + rim * 0.2 : buccalCusp + lingualCusp + groove + centralPit + marginalRidges + rim);
         grooveFactor = env * Math.exp(-Math.pow(nz / 0.28, 2)) * (1 - Math.min(1, nx * nx * 0.7));
         // Subtle inward dome near very top rim
         if (v > 0.9) {
@@ -260,7 +272,9 @@ function buildCrownGeometry(k: number, worn = false, abraded = false): THREE.Buf
         const c3 = Math.exp(-(Math.pow(nx - 0.5, 2) * 3.8 + Math.pow(nz + 0.5, 2) * 3.8));
         const c4 = Math.exp(-(Math.pow(nx + 0.5, 2) * 3.8 + Math.pow(nz + 0.5, 2) * 3.8));
         const cuspAmp = k === 6 ? 0.15 : k === 7 ? 0.13 : 0.11;
-        const cusps = cuspAmp * (c1 + c2 * 1.05 + c3 * 0.96 + c4 * 0.92);
+        // 5th (distal) cusp, characteristic of the 1st molar
+        const c5 = k === 6 ? Math.exp(-(Math.pow(nx - 0.72, 2) * 6.0 + Math.pow(nz - 0.05, 2) * 6.0)) : 0;
+        const cusps = cuspAmp * (c1 + c2 * 1.05 + c3 * 0.96 + c4 * 0.92 + c5 * 0.62);
 
         const mdGroove = -0.075 * Math.exp(-Math.pow(nz / 0.18, 2));
         const blGroove = -0.068 * Math.exp(-Math.pow(nx / 0.18, 2));
@@ -270,7 +284,14 @@ function buildCrownGeometry(k: number, worn = false, abraded = false): THREE.Buf
           ? (mdGroove + blGroove) * 0.25 + centralPit * 0.35
           : cusps + mdGroove + blGroove + centralPit;
         y += env * occOffset;
-        grooveFactor = env * Math.min(1, (Math.exp(-Math.pow(nz / 0.22, 2)) + Math.exp(-Math.pow(nx / 0.22, 2))) * 0.65);
+        // Cross fissures + diagonal buccal/lingual fissure extensions (stained in vertex colour)
+        const diagFissure = Math.exp(-Math.pow((nz - 0.55 * Math.abs(nx)) / 0.13, 2)) * Math.max(0, nz);
+        grooveFactor =
+          env *
+          Math.min(
+            1,
+            (Math.exp(-Math.pow(nz / 0.2, 2)) + Math.exp(-Math.pow(nx / 0.2, 2))) * 0.7 + diagFissure * 0.4
+          );
 
         if (v > 0.92) {
           const cap = smoothstep(0.92, 1, v);
@@ -279,6 +300,11 @@ function buildCrownGeometry(k: number, worn = false, abraded = false): THREE.Buf
         }
         y -= 0.028 * Math.abs(s) * (1 - smoothstep(0, 0.25, v));
       }
+
+      // Cervical constriction: subtle CEJ waist where enamel meets cementum
+      const cejWaist = 1 - 0.055 * Math.exp(-Math.pow((v - 0.07) / 0.055, 2));
+      x *= cejWaist;
+      z *= cejWaist;
 
       // Cervical abrasion notch (V-shaped wedge carved right near labial gumline)
       if (abraded && s > 0.25 && v > 0.04 && v < 0.36) {
@@ -370,8 +396,8 @@ function buildCrownGeometry(k: number, worn = false, abraded = false): THREE.Buf
 
 /** Smoothly curved tapered anatomical root geometry (origin at CEJ y=0, extends to y=-len). */
 function buildRootGeometry(spec: RootSpec): THREE.BufferGeometry {
-  const segU = 18;
-  const segV = 14;
+  const segU = 22;
+  const segV = 16;
   const positions: number[] = [];
   const uvs: number[] = [];
   const indices: number[] = [];
@@ -380,7 +406,9 @@ function buildRootGeometry(spec: RootSpec): THREE.BufferGeometry {
     const t = iv / segV; // 0 = CEJ, 1 = root apex
     const y = -t * spec.len;
     const taper = Math.pow(1 - t, 0.72);
-    const r = spec.rBot + (spec.rTop - spec.rBot) * taper;
+    // Root-trunk flare near CEJ so multi-rooted teeth bifurcate instead of pinching
+    const trunk = 1 + 0.16 * Math.exp(-Math.pow(t / 0.16, 2));
+    const r = (spec.rBot + (spec.rTop - spec.rBot) * taper) * trunk;
     const cx = spec.x + spec.bendX * t * t;
     const cz = spec.z + spec.bendZ * t * t;
     // Slight oval cross-section (real roots are slightly wider labiolingually)
@@ -390,8 +418,10 @@ function buildRootGeometry(spec: RootSpec): THREE.BufferGeometry {
     for (let iu = 0; iu <= segU; iu++) {
       const u = iu / segU;
       const th = u * Math.PI * 2;
-      const x = cx + Math.cos(th) * r * sx;
-      const z = cz + Math.sin(th) * r * sz;
+      // Longitudinal root fluting (proximal concavities) fading toward the apex
+      const flute = 1 - 0.07 * Math.pow(Math.abs(Math.cos(th)), 3) * (1 - t);
+      const x = cx + Math.cos(th) * r * sx * flute;
+      const z = cz + Math.sin(th) * r * sz * flute;
       positions.push(x, y, z);
       uvs.push(u, t);
     }
@@ -411,7 +441,7 @@ function buildRootGeometry(spec: RootSpec): THREE.BufferGeometry {
 
   // Round off apex cap
   const apexIdx = positions.length / 3;
-  positions.push(spec.x + spec.bendX, -spec.len - 0.03, spec.z + spec.bendZ);
+  positions.push(spec.x + spec.bendX, -spec.len - 0.018, spec.z + spec.bendZ);
   uvs.push(0.5, 1);
   const lastRing = segV * ring;
   for (let iu = 0; iu < segU; iu++) {
@@ -554,11 +584,15 @@ export function buildSculptedGumGeometry(
     const dy = p.y - c.y;
     const dz = p.z - c.z;
 
-    // Interdental papilla scallop wave along the 16 teeth
-    const scallop = Math.sin(u * Math.PI * 16) * 0.06;
+    // Interdental papillae: pointed peaks between teeth, scalloped margin over each crown
+    const papillaWave = Math.sin(u * Math.PI * 16 + Math.PI / 2);
+    const scallop = Math.sign(papillaWave) * Math.pow(Math.abs(papillaWave), 0.55) * 0.075;
+    // Orange-peel stippling micro-relief (deterministic hash noise)
+    const stipple =
+      Math.sin(u * 620 + Math.atan2(dz, dx) * 9) * Math.sin(u * 430 - dy * 14) * 0.008;
     // Flatten slightly on the outer gingival crest toward the root apex and widen vertically
     const crestSide = dy * dir > 0 ? 1.38 : 0.82;
-    const outward = Math.hypot(dx, dz) > 0 ? 0.94 + scallop * 0.45 : 1;
+    const outward = Math.hypot(dx, dz) > 0 ? 0.94 + scallop * 0.45 + stipple : 1;
 
     pos.setXYZ(
       i,
@@ -618,6 +652,17 @@ export function getDentalTextures(): TextureBundle | null {
   eg.addColorStop(1.0, "#EAE8E1");
   ectx.fillStyle = eg;
   ectx.fillRect(0, 0, 256, 256);
+  // Translucent bluish-grey incisal/occlusal rim
+  const inc = ectx.createLinearGradient(0, 42, 0, 0);
+  inc.addColorStop(0, "rgba(214,228,232,0)");
+  inc.addColorStop(1, "rgba(203,220,228,0.55)");
+  ectx.fillStyle = inc;
+  ectx.fillRect(0, 0, 256, 42);
+  // Faint vertical enamel-prism striations
+  for (let x = 0; x < 256; x += 3) {
+    ectx.fillStyle = `rgba(190,170,135,${0.025 + 0.02 * Math.abs(Math.sin(x * 0.7))})`;
+    ectx.fillRect(x, 30, 1, 226);
+  }
   // Subtle perikymata horizontal bands
   for (let y = 0; y < 256; y += 5) {
     ectx.fillStyle = `rgba(205, 188, 160, ${0.03 + (y / 256) * 0.025})`;
@@ -708,6 +753,18 @@ export function getDentalTextures(): TextureBundle | null {
     gbctx.beginPath();
     gbctx.arc(x, y, 1.3, 0, Math.PI * 2);
     gbctx.fill();
+  }
+
+  // Fine capillary network under the gingival surface
+  for (let i = 0; i < 46; i++) {
+    const x0 = (i * 61) % 256;
+    const y0 = (i * 89) % 256;
+    gctx.strokeStyle = "rgba(168,52,66,0.13)";
+    gctx.lineWidth = 0.8;
+    gctx.beginPath();
+    gctx.moveTo(x0, y0);
+    gctx.quadraticCurveTo(x0 + 14 - (i % 5) * 6, y0 + 10, x0 + 26 - (i % 7) * 7, y0 + 22);
+    gctx.stroke();
   }
 
   const gumMap = finalize(gc, true);

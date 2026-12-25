@@ -1,7 +1,7 @@
 "use client";
 
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import { ContactShadows, Environment, Lightformer, OrbitControls, useGLTF } from "@react-three/drei";
+import { ContactShadows, Environment, Html, Lightformer, OrbitControls, useGLTF } from "@react-three/drei";
 import * as THREE from "three";
 import React, { Component, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { TYPE, ISS, uni } from "@/lib/teethData";
@@ -111,6 +111,21 @@ const MOD: Record<string, Fx> = {
 };
 
 const DEEP_ISSUES = new Set(["pulp", "abscess", "cyst", "impact"]);
+
+/** Subtle deterministic per-tooth variation (tilt / rotation / shade / size). */
+function toothVariation(f: number) {
+  const rnd = (seed: number) => {
+    const x = Math.sin(f * 127.1 + seed * 311.7) * 43758.5453;
+    return x - Math.floor(x);
+  };
+  return {
+    tiltX: (rnd(1) - 0.5) * 0.045,
+    tiltZ: (rnd(2) - 0.5) * 0.05,
+    rotY: (rnd(3) - 0.5) * 0.07,
+    scale: 0.985 + rnd(4) * 0.03,
+    shade: 0.94 + rnd(5) * 0.06, // 0.94..1.0 brightness, canines naturally darker handled by caller
+  };
+}
 
 /* ---------- ErrorBoundary for WebGL ---------- */
 class CanvasErrorBoundary extends Component<
@@ -342,6 +357,8 @@ function AnatomicalTooth({
   const fx: Fx = sel && issue ? MOD[issue] ?? {} : {};
 
   const tex = useMemo(() => getDentalTextures(), []);
+  const [hovered, setHovered] = useState(false);
+  const variation = useMemo(() => toothVariation(f), [f]);
   const crownGeo = useMemo(
     () => getCrownGeometry(k, !!fx.worn, !!fx.abraded),
     [k, fx.worn, fx.abraded]
@@ -362,8 +379,33 @@ function AnatomicalTooth({
       ? tex?.enamelDeadMap
       : tex?.enamelMap;
 
+  const hoverHandlers = onPick
+    ? {
+        onPointerOver: (e: any) => {
+          e.stopPropagation();
+          setHovered(true);
+          document.body.style.cursor = "pointer";
+        },
+        onPointerOut: () => {
+          setHovered(false);
+          document.body.style.cursor = "";
+        },
+      }
+    : {};
+  const enamelTint = new THREE.Color(
+    fx.stain || fx.dead ? "#FFFFFF" : "#FFFDF8"
+  ).multiplyScalar(k === 3 ? variation.shade * 0.96 : variation.shade);
+
   const toothBody = (
-    <group rotation={[fx.tiltX ?? 0, fx.rotY ?? 0, 0]} position={[0, 0, fx.shiftZ ?? 0]}>
+    <group
+      rotation={[
+        (fx.tiltX ?? 0) + (isolated ? 0 : variation.tiltX),
+        (fx.rotY ?? 0) + (isolated ? 0 : variation.rotY),
+        isolated ? 0 : variation.tiltZ,
+      ]}
+      position={[0, 0, fx.shiftZ ?? 0]}
+      scale={isolated ? 1 : variation.scale}
+    >
       {/* Sculpted Anatomical Crown */}
       <mesh
         geometry={crownGeo}
@@ -377,11 +419,10 @@ function AnatomicalTooth({
               }
             : undefined
         }
-        onPointerOver={onPick ? () => (document.body.style.cursor = "pointer") : undefined}
-        onPointerOut={onPick ? () => (document.body.style.cursor = "") : undefined}
+        {...hoverHandlers}
       >
         <meshPhysicalMaterial
-          color={fx.stain || fx.dead ? "#FFFFFF" : "#FFFDF8"}
+          color={enamelTint}
           vertexColors={!fx.stain && !fx.dead}
           map={enamelMap ?? null}
           bumpMap={tex?.enamelBump ?? null}
@@ -391,14 +432,23 @@ function AnatomicalTooth({
           ior={1.62}
           clearcoat={fx.stain ? 0.45 : 1.0}
           clearcoatRoughness={0.09}
-          sheen={0.22}
-          sheenColor="#FFFDF8"
+          sheen={0.3}
+          sheenColor="#FFF6E0"
           reflectivity={0.95}
+          // Enamel translucency: real transmission only for the single inspected
+          // tooth (a transmission pass over 32 crowns would tank mobile fps);
+          // thickness/attenuation still shape the inspected tooth's depth.
+          transmission={isolated && !isTranslucent ? 0.14 : 0}
+          thickness={0.45}
+          attenuationColor="#F3E3BC"
+          attenuationDistance={1.1}
+          iridescence={0.12}
+          iridescenceIOR={1.3}
           transparent={isTranslucent}
           opacity={effectiveOpacity}
           depthWrite={!isTranslucent || effectiveOpacity > 0.7}
-          emissive={sel && !isolated ? "#B68D40" : "#000000"}
-          emissiveIntensity={sel && !isolated ? 0.18 : 0}
+          emissive={sel && !isolated ? "#B68D40" : hovered ? "#8A6A2F" : "#000000"}
+          emissiveIntensity={sel && !isolated ? 0.18 : hovered ? 0.1 : 0}
         />
       </mesh>
 
@@ -419,6 +469,7 @@ function AnatomicalTooth({
                 }
               : undefined
           }
+          {...hoverHandlers}
         >
           <meshStandardMaterial
             color="#EAD9B3"
@@ -539,9 +590,9 @@ function SculptedGum({
           map={tex?.gumMap ?? null}
           bumpMap={tex?.gumBump ?? null}
           bumpScale={0.02}
-          roughness={0.4}
-          clearcoat={0.38}
-          clearcoatRoughness={0.4}
+          roughness={0.36}
+          clearcoat={0.8}
+          clearcoatRoughness={0.25}
           transparent={xray}
           opacity={xray ? 0.16 : 1}
           depthWrite={!xray}
@@ -574,9 +625,11 @@ function SculptedGum({
           map={tex?.gumMap ?? null}
           bumpMap={tex?.gumBump ?? null}
           bumpScale={0.025}
-          roughness={0.38}
-          clearcoat={0.55}
-          clearcoatRoughness={0.35}
+          roughness={0.34}
+          clearcoat={0.9}
+          clearcoatRoughness={0.2}
+          sheen={0.35}
+          sheenColor="#F6B8BE"
           transparent={xray}
           opacity={xray ? 0.28 : 1}
           depthWrite={!xray}
@@ -599,11 +652,13 @@ function ModelJaw({
   url,
   sel,
   issue,
+  xray = false,
   onPick,
 }: {
   url: string;
   sel: number | null;
   issue: string | null;
+  xray?: boolean;
   onPick: (f: number) => void;
 }) {
   const { scene } = useGLTF(url);
@@ -643,12 +698,13 @@ function ModelJaw({
         if (m.material.emissiveIntensity !== undefined)
           m.material.emissiveIntensity = s ? 0.35 : 0;
         if (m.userData.c0) m.material.color.copy(m.userData.c0);
-        m.material.transparent = (fx.opacity ?? 1) < 1;
-        m.material.opacity = fx.opacity ?? 1;
+        const op = xray && !s ? Math.min(fx.opacity ?? 1, 0.32) : fx.opacity ?? 1;
+        m.material.transparent = op < 1;
+        m.material.opacity = op;
         m.material.needsUpdate = true;
       })
     );
-  }, [sel, issue, teeth]);
+  }, [sel, issue, teeth, xray]);
 
   const t = sel ? teeth[sel] : null;
   let ov = null;
@@ -675,9 +731,31 @@ function ModelJaw({
           const f = fdiOf(e.object);
           if (f) onPick(f);
         }}
+        onPointerOver={() => (document.body.style.cursor = "pointer")}
+        onPointerOut={() => (document.body.style.cursor = "")}
       />
       {ov}
     </>
+  );
+}
+
+function LoadingMesh() {
+  const ref = useRef<THREE.Mesh>(null);
+  useFrame((_, delta) => {
+    if (ref.current) ref.current.rotation.y += delta * 1.6;
+  });
+  return (
+    <group>
+      <mesh ref={ref}>
+        <torusGeometry args={[1.1, 0.16, 14, 40]} />
+        <meshStandardMaterial color="#B68D40" roughness={0.35} />
+      </mesh>
+      <Html center position={[0, -1.8, 0]} zIndexRange={[20, 0]}>
+        <span className="whitespace-nowrap rounded-full bg-white/90 px-3 py-1 text-[11px] font-medium text-ink shadow-sm border border-line">
+          Loading 3D model…
+        </span>
+      </Html>
+    </group>
   );
 }
 
@@ -697,6 +775,16 @@ function CameraRig({
 
   useFrame((_, delta) => {
     if (!goal || !controlsRef.current) return;
+    if (
+      typeof window !== "undefined" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    ) {
+      camera.position.copy(goal.pos);
+      controlsRef.current.target.copy(goal.target);
+      controlsRef.current.update();
+      onGoalReached();
+      return;
+    }
     const alpha = 1 - Math.exp(-5.5 * Math.min(delta, 0.05));
     camera.position.lerp(goal.pos, alpha);
     controlsRef.current.target.lerp(goal.target, alpha);
@@ -731,6 +819,9 @@ function Scene({
   controlsRef,
   cameraGoal,
   clearGoal,
+  archView = "full",
+  autoRotate = false,
+  explode = 0,
 }: {
   mode: "jaw" | "inspect";
   inspectStyle: "cutaway" | "whole" | "xray";
@@ -745,6 +836,9 @@ function Scene({
   controlsRef: React.MutableRefObject<any>;
   cameraGoal: CameraGoal;
   clearGoal: () => void;
+  archView?: "full" | "upper" | "lower";
+  autoRotate?: boolean;
+  explode?: number;
 }) {
   const effectiveXray = xray || (!!issue && DEEP_ISSUES.has(issue));
   const jawRad = (jawOpenDeg * Math.PI) / 180;
@@ -804,6 +898,7 @@ function Scene({
               issue={issue}
               showSocket={showSocket}
               showLabels={showLabels}
+              explode={explode}
             />
           ) : (
             <AnatomicalTooth
@@ -815,12 +910,14 @@ function Scene({
             />
           )
         ) : model ? (
-          <Suspense fallback={null}>
-            <ModelJaw url={model} sel={sel} issue={issue} onPick={onPick} />
+          <Suspense fallback={<LoadingMesh />}>
+            <ModelJaw url={model} sel={sel} issue={issue} xray={effectiveXray} onPick={onPick} />
           </Suspense>
         ) : (
           <>
             {/* Upper Maxillary Arch */}
+            {archView !== "lower" && (
+              <>
             <SculptedGum order={UPPER_ORDER} up xray={effectiveXray} onPick={onPick} />
             {UPPER_ORDER.map((f) => (
               <AnatomicalTooth
@@ -833,7 +930,10 @@ function Scene({
                 onPick={onPick}
               />
             ))}
+              </>
+            )}
             {/* Lower Mandibular Arch hinged at TMJ pivot [0, 0.8, -5.8] */}
+            {archView !== "upper" && (
             <group position={[0, 0.8, -5.8]} rotation={[jawRad, 0, 0]}>
               <group position={[0, -0.8, 5.8]}>
                 <SculptedGum order={LOWER_ORDER} up={false} xray={effectiveXray} onPick={onPick} />
@@ -850,6 +950,7 @@ function Scene({
                 ))}
               </group>
             </group>
+            )}
           </>
         )}
       </group>
@@ -871,9 +972,17 @@ function Scene({
 
       <OrbitControls
         ref={controlsRef}
-        enablePan={false}
-        minDistance={mode === "inspect" ? 5.2 : 5.5}
-        maxDistance={21}
+        enablePan
+        screenSpacePanning
+        panSpeed={0.8}
+        enableDamping
+        dampingFactor={0.08}
+        rotateSpeed={0.85}
+        zoomSpeed={0.9}
+        autoRotate={autoRotate && !cameraGoal}
+        autoRotateSpeed={1.4}
+        minDistance={mode === "inspect" ? 4.2 : 5}
+        maxDistance={24}
         onStart={clearGoal}
       />
     </>
@@ -906,7 +1015,7 @@ function ArchMap({
           tabIndex={0}
           aria-label={`Select tooth ${f} ${TYPE[k].n}`}
           onKeyDown={(e) => {
-            if (e.key === "Enter" || e.key === " ") onPick(f);
+            if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onPick(f); }
           }}
         >
           <circle
@@ -965,12 +1074,72 @@ export default function JawViewer() {
   const [mode, setMode] = useState<"jaw" | "inspect">("jaw");
   const [inspectStyle, setInspectStyle] = useState<"cutaway" | "whole" | "xray">("cutaway");
   const [showSocket, setShowSocket] = useState(true);
-  const [showLabels, setShowLabels] = useState(true);
+  const [showLabels, setShowLabels] = useState(false); // off by default: pins overlap the tooth
   const [jawOpenDeg, setJawOpenDeg] = useState(6);
   const [xray, setXray] = useState(false);
   const [model, setModel] = useState<string | null>(null);
   const [cameraGoal, setCameraGoal] = useState<CameraGoal>(null);
+  const [archView, setArchView] = useState<"full" | "upper" | "lower">("full");
+  const [autoRotate, setAutoRotate] = useState(false); // off by default (also respects reduced-motion)
+  const [explode, setExplode] = useState(0);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [fsNote, setFsNote] = useState<string | null>(null);
   const controlsRef = useRef<any>(null);
+  const canvasWrapRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const onFs = () => setIsFullscreen(!!document.fullscreenElement);
+    document.addEventListener("fullscreenchange", onFs);
+    return () => document.removeEventListener("fullscreenchange", onFs);
+  }, []);
+
+  const toggleFullscreen = async () => {
+    try {
+      if (document.fullscreenElement) {
+        await document.exitFullscreen();
+      } else if (canvasWrapRef.current?.requestFullscreen) {
+        await canvasWrapRef.current.requestFullscreen();
+      } else {
+        setFsNote("Fullscreen is not supported in this browser.");
+        return;
+      }
+      setFsNote(null);
+    } catch {
+      setFsNote("Fullscreen was blocked by the browser.");
+    }
+  };
+
+  const onCanvasKeyDown = (e: React.KeyboardEvent) => {
+    const controls = controlsRef.current;
+    if (!controls) return;
+    const target: THREE.Vector3 = controls.target.clone();
+    const offset = new THREE.Vector3();
+    // Current camera position via controls object
+    offset.copy(controls.object.position).sub(target);
+    const sph = new THREE.Spherical().setFromVector3(offset);
+    const step = Math.PI / 12;
+    switch (e.key) {
+      case "ArrowLeft": sph.theta -= step; break;
+      case "ArrowRight": sph.theta += step; break;
+      case "ArrowUp": sph.phi = Math.max(0.15, sph.phi - step); break;
+      case "ArrowDown": sph.phi = Math.min(Math.PI - 0.15, sph.phi + step); break;
+      case "+": case "=": sph.radius = Math.max(4.2, sph.radius * 0.85); break;
+      case "-": case "_": sph.radius = Math.min(24, sph.radius * 1.18); break;
+      default: return;
+    }
+    e.preventDefault();
+    setCameraGoal({ pos: target.clone().add(new THREE.Vector3().setFromSpherical(sph)), target });
+  };
+
+  const switchArch = (next: "full" | "upper" | "lower") => {
+    setArchView(next);
+    if (next === "upper")
+      setCameraGoal({ pos: new THREE.Vector3(0, -8.6, 7.4), target: new THREE.Vector3(0, 1.1, 0) });
+    else if (next === "lower")
+      setCameraGoal({ pos: new THREE.Vector3(0, 8.6, 7.4), target: new THREE.Vector3(0, -1.1, 0) });
+    else
+      setCameraGoal({ pos: new THREE.Vector3(0, 2.2, 13.8), target: new THREE.Vector3(0, 0, 0.2) });
+  };
 
   useEffect(() => {
     const u = process.env.NEXT_PUBLIC_JAW_MODEL ?? "/models/jaw.glb";
@@ -999,6 +1168,10 @@ export default function JawViewer() {
         pos: new THREE.Vector3(0, 1.4, 9.6),
         target: new THREE.Vector3(0, 0, 0),
       });
+    } else if (archView === "upper") {
+      setCameraGoal({ pos: new THREE.Vector3(0, -8.6, 7.4), target: new THREE.Vector3(0, 1.1, 0) });
+    } else if (archView === "lower") {
+      setCameraGoal({ pos: new THREE.Vector3(0, 8.6, 7.4), target: new THREE.Vector3(0, -1.1, 0) });
     } else {
       setCameraGoal({
         pos: new THREE.Vector3(0, 2.2, 13.8),
@@ -1008,6 +1181,10 @@ export default function JawViewer() {
   };
 
   const pick = (f: number) => {
+    // Reveal the arch if the picked tooth is currently hidden by arch view
+    if ((archView === "upper" && f >= 30) || (archView === "lower" && f < 30)) {
+      setArchView("full");
+    }
     setSel(f);
     setIssue(null);
     if (mode === "jaw") {
@@ -1056,6 +1233,7 @@ export default function JawViewer() {
                   ? "bg-brass text-white shadow-sm"
                   : "text-ink/80 hover:text-ink"
               }`}
+              aria-pressed={mode === "jaw"}
               onClick={() => switchMode("jaw")}
             >
               Full Jaw View
@@ -1066,6 +1244,7 @@ export default function JawViewer() {
                   ? "bg-brass text-white shadow-sm"
                   : "text-ink/80 hover:text-ink"
               }`}
+              aria-pressed={mode === "inspect"}
               onClick={() => switchMode("inspect")}
             >
               Inspect Tooth
@@ -1088,6 +1267,7 @@ export default function JawViewer() {
                       className={`rounded-full px-3 py-1 text-[11px] font-medium transition ${
                         inspectStyle === k ? "bg-ink text-white" : "text-ink/80 hover:text-ink"
                       }`}
+                      aria-pressed={inspectStyle === k}
                       onClick={() => setInspectStyle(k)}
                     >
                       {lbl}
@@ -1110,6 +1290,18 @@ export default function JawViewer() {
                     >
                       Labels
                     </button>
+                    <label className="flex items-center gap-2 rounded-full border border-line bg-white px-3 py-1 text-[11px]">
+                      <span className="opacity-75 whitespace-nowrap">Separate layers</span>
+                      <input
+                        type="range"
+                        min={0}
+                        max={100}
+                        value={Math.round(explode * 100)}
+                        aria-label="Separate enamel, pulp, dentin and socket layers"
+                        onChange={(e) => setExplode(+e.target.value / 100)}
+                        className="w-20 accent-[#B68D40]"
+                      />
+                    </label>
                   </>
                 )}
               </>
@@ -1137,7 +1329,14 @@ export default function JawViewer() {
 
         {/* 3D Canvas */}
         <div
-          className="relative rounded-2xl border border-brass/40 overflow-hidden shadow-[0_8px_30px_rgba(31,42,36,0.06)] h-[340px] sm:h-[460px] lg:h-[560px] touch-none"
+          ref={canvasWrapRef}
+          tabIndex={0}
+          role="application"
+          aria-label="3D teeth viewer. Use arrow keys to rotate, plus and minus to zoom."
+          onKeyDown={onCanvasKeyDown}
+          className={`relative rounded-2xl border border-brass/40 overflow-hidden shadow-[0_8px_30px_rgba(31,42,36,0.06)] touch-none ${
+            isFullscreen ? "h-[100dvh] w-full rounded-none" : "h-[340px] sm:h-[460px] lg:h-[560px]"
+          }`}
           style={{
             background:
               mode === "inspect"
@@ -1170,8 +1369,13 @@ export default function JawViewer() {
             <Canvas
               shadows
               camera={{ position: [0, 2.2, 13.8], fov: 38 }}
-              dpr={[1, 2]}
-              gl={{ antialias: true, toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 1.04 }}
+              dpr={[1, 1.75]}
+              gl={{
+                antialias: true,
+                powerPreference: "high-performance",
+                toneMapping: THREE.ACESFilmicToneMapping,
+                toneMappingExposure: 1.04,
+              }}
               aria-label="Interactive realistic 3D model of human teeth and jaw"
             >
               <Scene
@@ -1188,9 +1392,21 @@ export default function JawViewer() {
                 controlsRef={controlsRef}
                 cameraGoal={cameraGoal}
                 clearGoal={() => setCameraGoal(null)}
+                archView={archView}
+                autoRotate={autoRotate}
+                explode={explode}
               />
             </Canvas>
           </CanvasErrorBoundary>
+          <button
+            type="button"
+            onClick={toggleFullscreen}
+            aria-pressed={isFullscreen}
+            aria-label={isFullscreen ? "Exit fullscreen" : "View 3D model fullscreen"}
+            className="absolute right-3 top-3 z-10 rounded-full bg-white/85 backdrop-blur px-3 py-1 text-[11px] font-medium text-ink shadow-sm border border-line"
+          >
+            {isFullscreen ? "Exit fullscreen" : "Fullscreen"}
+          </button>
           {sel && (
             <a
               href="#tooth-details"
@@ -1209,6 +1425,51 @@ export default function JawViewer() {
           >
             Reset view
           </button>
+          {mode === "jaw" && (
+            <div
+              className="inline-flex rounded-full border border-line bg-white p-0.5 shadow-sm"
+              role="group"
+              aria-label="Arch view"
+            >
+              {(
+                [
+                  ["full", "Full arch"],
+                  ["upper", "Upper"],
+                  ["lower", "Lower"],
+                ] as const
+              ).map(([k, lbl]) => (
+                <button
+                  key={k}
+                  type="button"
+                  aria-pressed={archView === k}
+                  className={`rounded-full px-3 py-1 text-[11px] font-medium transition ${
+                    archView === k ? "bg-ink text-white" : "text-ink/80 hover:text-ink"
+                  }`}
+                  onClick={() => switchArch(k)}
+                >
+                  {lbl}
+                </button>
+              ))}
+            </div>
+          )}
+          <button
+            type="button"
+            className="pill !py-1.5 !px-3.5 !text-xs"
+            aria-pressed={autoRotate}
+            aria-label="Toggle auto-rotate"
+            onClick={() => setAutoRotate((a) => !a)}
+          >
+            Auto-rotate
+          </button>
+          <button
+            type="button"
+            className="pill !py-1.5 !px-3.5 !text-xs"
+            aria-pressed={isFullscreen}
+            aria-label={isFullscreen ? "Exit fullscreen" : "View 3D model fullscreen"}
+            onClick={toggleFullscreen}
+          >
+            {isFullscreen ? "Exit fullscreen" : "Fullscreen"}
+          </button>
           <select
             className="inp w-full sm:!w-auto !py-1.5 text-sm sm:!text-xs"
             aria-label="Select tooth"
@@ -1222,11 +1483,12 @@ export default function JawViewer() {
               </option>
             ))}
           </select>
-          {mode === "jaw" && !model && (
+          {mode === "jaw" && !model && archView !== "upper" && (
             <label className="flex items-center gap-2 rounded-full border border-line bg-white px-3 py-1.5 text-xs">
               <span className="opacity-75 whitespace-nowrap">Open jaw ({jawOpenDeg}°)</span>
               <input
                 type="range"
+                aria-label="Open jaw angle in degrees"
                 min={0}
                 max={28}
                 value={jawOpenDeg}
@@ -1271,10 +1533,18 @@ export default function JawViewer() {
         </div>
 
         <p className="text-xs opacity-65">
-          Drag to turn · scroll or pinch to zoom · tap any tooth or gum to highlight it in the jaw, then switch to{" "}
-          <b>Inspect Tooth</b> to examine its crown, roots, and disease effects up close.
-          {model ? " Using custom GLB model." : ""}
+          Drag to turn · scroll or pinch to zoom · right-drag or two-finger drag to pan · tap any tooth or gum to
+          highlight it in the jaw, then switch to <b>Inspect Tooth</b> to examine its crown, roots, and disease
+          effects up close.
+          {model
+            ? " Using custom GLB model (jaw-open slider unavailable; arch buttons move the camera only)."
+            : ""}
         </p>
+        {fsNote && (
+          <p className="text-xs text-brass-dark" role="status">
+            {fsNote}
+          </p>
+        )}
       </div>
 
       {/* Right Side Educational Panel */}
