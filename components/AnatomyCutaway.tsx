@@ -261,7 +261,7 @@ export default function AnatomyCutaway({
 
       // Alveolar Bone socket cutaway
       const boneYTop = issue === "gum" ? -0.34 : -0.14;
-      const boneW = crownW * 1.32; // v13 smaller bone block
+      const boneW = crownW * 1.06; // v19 smaller bone block
       const boneBot = -rootLen - 0.32;
 
       const boneLathePts: [number, number][] = [
@@ -420,17 +420,17 @@ export default function AnatomyCutaway({
   ]);
 
   const pins: LayerInfo[] = [
-    { id: "enamel", label: "Enamel", anchor: [crownW * 0.82, topH * 0.8, 0.1], pos: [crownW * 1.18, topH * 0.92, 0.35], desc: LAYER_INFO.enamel.desc, color: "#FAF7F0" },
-    { id: "dentin", label: "Dentin", anchor: [-crownW * 0.52, topH * 0.46, 0.02], pos: [-crownW * 1.18, topH * 0.66, 0.35], desc: LAYER_INFO.dentin.desc, color: "#DFBF75" },
-    { id: "pulp", label: "Pulp", anchor: [0, topH * 0.26, 0.03], pos: [crownW * 1.18, topH * 0.3, 0.35], desc: LAYER_INFO.pulp.desc, color: "#C84B55" },
-    { id: "cementum", label: "Cementum", anchor: [crownW * 0.52, -rootLen * 0.36, 0.1], pos: [crownW * 1.18, -rootLen * 0.3, 0.35], desc: LAYER_INFO.cementum.desc, color: "#E5D3AC" },
-    { id: "cej", label: "CEJ (Neck)", anchor: [-crownW * 0.78, 0, 0.02], pos: [-crownW * 1.22, topH * 0.18, 0.35], desc: LAYER_INFO.cej.desc, color: "#B68D40" },
-    { id: "pdl", label: "Periodontal Ligament", anchor: [-crownW * 0.7, -rootLen * 0.55, 0.02], pos: [-crownW * 1.24, -rootLen * 0.58, 0.35], desc: LAYER_INFO.pdl.desc, color: "#D9A0A8" },
+    { id: "enamel", label: "Enamel", anchor: [crownW * 0.82, topH * 0.8, 0.1], pos: [crownW * 1.62, topH * 1.02, 0.35], desc: LAYER_INFO.enamel.desc, color: "#FAF7F0" },
+    { id: "dentin", label: "Dentin", anchor: [-crownW * 0.52, topH * 0.46, 0.02], pos: [-crownW * 1.62, topH * 0.78, 0.35], desc: LAYER_INFO.dentin.desc, color: "#DFBF75" },
+    { id: "pulp", label: "Pulp", anchor: [0, topH * 0.26, 0.03], pos: [crownW * 1.62, topH * 0.42, 0.35], desc: LAYER_INFO.pulp.desc, color: "#C84B55" },
+    { id: "cementum", label: "Cementum", anchor: [crownW * 0.52, -rootLen * 0.36, 0.1], pos: [crownW * 1.62, -rootLen * 0.22, 0.35], desc: LAYER_INFO.cementum.desc, color: "#E5D3AC" },
+    { id: "cej", label: "CEJ (Neck)", anchor: [-crownW * 0.78, 0, 0.02], pos: [-crownW * 1.66, topH * 0.3, 0.35], desc: LAYER_INFO.cej.desc, color: "#B68D40" },
+    { id: "pdl", label: "Periodontal Ligament", anchor: [-crownW * 0.7, -rootLen * 0.55, 0.02], pos: [-crownW * 1.72, -rootLen * 0.5, 0.35], desc: LAYER_INFO.pdl.desc, color: "#D9A0A8" },
     ...(showSocket
       ? [
-          { id: "gingiva", label: "Gingiva (Gum)", anchor: [-crownW * 1.02, 0.04, 0.02] as [number, number, number], pos: [-crownW * 1.22, 0.2, 0.35] as [number, number, number], desc: LAYER_INFO.gingiva.desc, color: "#C96E78" },
-          { id: "bone", label: "Alveolar Bone", anchor: [crownW * 1.32, -rootLen * 0.7, 0.02] as [number, number, number], pos: [crownW * 1.24, -rootLen * 0.74, 0.35] as [number, number, number], desc: LAYER_INFO.bone.desc, color: "#EADCC3" },
-          { id: "apex", label: "Apical Foramen", anchor: [0, -rootLen - 0.02, 0.03] as [number, number, number], pos: [-crownW * 1.05, -rootLen - 0.18, 0.35] as [number, number, number], desc: LAYER_INFO.apex.desc, color: "#D62828" },
+          { id: "gingiva", label: "Gingiva (Gum)", anchor: [-crownW * 1.02, 0.04, 0.02] as [number, number, number], pos: [-crownW * 1.66, -0.02, 0.35] as [number, number, number], desc: LAYER_INFO.gingiva.desc, color: "#C96E78" },
+          { id: "bone", label: "Alveolar Bone", anchor: [crownW * 1.06, -rootLen * 0.7, 0.02] as [number, number, number], pos: [crownW * 1.62, -rootLen * 0.72, 0.35] as [number, number, number], desc: LAYER_INFO.bone.desc, color: "#EADCC3" },
+          { id: "apex", label: "Apical Foramen", anchor: [0, -rootLen - 0.02, 0.03] as [number, number, number], pos: [-crownW * 1.5, -rootLen - 0.1, 0.35] as [number, number, number], desc: LAYER_INFO.apex.desc, color: "#D62828" },
         ]
       : []),
   ];
@@ -593,9 +593,9 @@ export default function AnatomyCutaway({
       {issue === "decay" && (
         <group position={[crownW * 0.26, topH * 0.84, 0.02]}>
           {/* Deep brown carious lesion penetrating Enamel into Dentin! */}
-          <mesh scale={[0.24, 0.34, 0.06]}>
+          <mesh scale={[0.34, 0.46, 0.09]}>
             <sphereGeometry args={[1, 20, 14]} />
-            <meshStandardMaterial color="#2B1609" roughness={0.9} />
+            <meshStandardMaterial color="#170B03" roughness={0.9} />
           </mesh>
           <mesh position={[0, -0.14, 0.005]} scale={[0.16, 0.22, 0.06]}>
             <sphereGeometry args={[1, 16, 12]} />

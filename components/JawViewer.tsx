@@ -204,9 +204,14 @@ function FxMesh({
             <sphereGeometry args={[d.w * 0.14, 20, 14]} />
             <meshStandardMaterial color="#241309" roughness={0.92} />
           </mesh>
-          <mesh position={[d.w * 0.42, d.h * 0.54, d.d * 0.06]} scale={[0.45, 0.95, 0.78]}>
-            <sphereGeometry args={[0.11, 16, 12]} />
-            <meshStandardMaterial color="#3F210D" roughness={0.9} />
+          {/* v19: clearly visible dark buccal lesion on the surface */}
+          <mesh position={[d.w * 0.18, d.h * 0.58, d.d * 0.46]} scale={[1.0, 1.25, 0.42]}>
+            <sphereGeometry args={[d.w * 0.21, 20, 16]} />
+            <meshStandardMaterial color="#1E0E04" roughness={0.95} />
+          </mesh>
+          <mesh position={[d.w * 0.18, d.h * 0.58, d.d * 0.5]} scale={[0.62, 0.8, 0.3]}>
+            <sphereGeometry args={[d.w * 0.21, 18, 14]} />
+            <meshStandardMaterial color="#4A2708" roughness={0.92} />
           </mesh>
         </group>
       );
@@ -809,7 +814,17 @@ function paintEnamelGradient(geo: THREE.BufferGeometry, f: number) {
     // canine point emphasis: brighten the cusp tip band
     if (k === 3 && crown > 0.86) tmp.lerp(new THREE.Color(0.97, 0.94, 0.86), (crown - 0.86) / 0.14 * 0.45);
     // faint vertical enamel mottling, deterministic per tooth
-    const m = 1 + 0.026 * Math.sin(pos.getX(i) * 2.3 + f) * Math.sin(pos.getY(i) * 3.1) + 0.012 * Math.sin(pos.getZ(i) * 4.1 + f * 2);
+    // v19 enamel texture variation: vertical striations + mottling +
+    // darker molar central fissures on the occlusal table
+    let m = 1 + 0.04 * Math.sin(pos.getX(i) * 2.3 + f) * Math.sin(pos.getY(i) * 3.1)
+      + 0.02 * Math.sin(pos.getZ(i) * 4.1 + f * 2)
+      + 0.018 * Math.sin(pos.getX(i) * 9.0 + f * 3) * Math.sin(pos.getY(i) * 1.4);
+    if (k >= 6 && crown > 0.8) {
+      const nx = (pos.getX(i) - (bb.min.x + bb.max.x) / 2) / Math.max(bb.max.x - bb.min.x, 1e-6);
+      const nz = (pos.getZ(i) - (bb.min.z + bb.max.z) / 2) / Math.max(bb.max.z - bb.min.z, 1e-6);
+      const fiss = Math.exp(-((nx / 0.09) ** 2)) + Math.exp(-((nz / 0.09) ** 2));
+      m *= 1 - 0.16 * Math.min(fiss, 1.3) * ((crown - 0.8) / 0.2);
+    }
     colors[i * 3] = Math.min(1, tmp.r * shade * m + warm);
     colors[i * 3 + 1] = Math.min(1, tmp.g * shade * m);
     colors[i * 3 + 2] = Math.min(1, tmp.b * shade * m - warm * 0.6);
@@ -1368,7 +1383,7 @@ function Scene({
               showLabels={showLabels}
               explode={explode}
             />
-          ) : model ? (
+          ) : model && sel % 10 < 6 ? (
             <Suspense fallback={<LoadingMesh />}>
               <ModelTooth
                 url={model}

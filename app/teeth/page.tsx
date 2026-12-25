@@ -41,7 +41,7 @@ export default function Teeth() {
       <JawViewer />
       <div className="mt-10"><SmileSaathi /></div>
       <p className="text-center text-xs opacity-70 mt-6">
-        Model v18 · 3D jaw: &ldquo;Dental Jaw Model&rdquo; by vinish.dev
+        Model v19 · 3D jaw: &ldquo;Dental Jaw Model&rdquo; by vinish.dev
         (https://vinish.dev/free-3d-models/), CC BY 4.0, modified (bases removed,
         gums reshaped/recoloured, wisdom teeth derived). Educational model only — not a diagnosis. Questions about a tooth?{" "}
         <Link href="/#ask" className="underline">Ask the Doctor</Link> or{" "}
