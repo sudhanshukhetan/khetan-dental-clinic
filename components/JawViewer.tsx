@@ -597,7 +597,7 @@ function InternalHealthyPulp({ k, up, d, faint = false, clipPlane = null }: { k:
   );
   useEffect(() => () => canals.forEach((g) => g.dispose()), [canals]);
   const mat = (
-    <meshPhysicalMaterial color="#8E2F3E" emissive="#4A121E" emissiveIntensity={faint ? 0.1 : 0.28} roughness={0.5} transparent opacity={faint ? 0.26 : 0.78} clearcoat={0.2} clearcoatRoughness={0.5} clippingPlanes={clipPlane ? [clipPlane] : null} clipShadows />
+    <meshPhysicalMaterial color="#26313F" emissive="#0E1620" emissiveIntensity={faint ? 0.05 : 0.12} roughness={0.6} transparent opacity={faint ? 0.5 : 0.88} clearcoat={0.2} clearcoatRoughness={0.5} clippingPlanes={clipPlane ? [clipPlane] : null} clipShadows />
   );
   // v14: single smooth tapered teardrop pulp (chamber merging into
   // canals via buildPulpCanalGeometry profile) — no ball, no horns.
@@ -860,6 +860,9 @@ function ModelJaw({
           if ("envMapIntensity" in o.material) o.material.envMapIntensity = k === 3 ? 0.75 : 0.55;
           o.material.clipShadows = true;
         } else if (/^gum/i.test(o.name)) {
+          o.material.vertexColors = true; // v17 stippled coral gingiva
+          o.material.roughness = 0.48;
+          if ("clearcoat" in o.material) o.material.clearcoat = 0.18;
           o.material.clipShadows = true;
         }
         if (f) (teeth[f] ??= { meshes: [], box: new THREE.Box3(), centre: new THREE.Vector3() }).meshes.push(o);
@@ -906,14 +909,14 @@ function ModelJaw({
   // lower plane rotates with the lower arch about the TMJ pivot so
   // opening the jaw never clips the lower crowns.
   const clipPlanes = useMemo(() => {
-    const upPlane = new THREE.Plane(new THREE.Vector3(0, -1, 0), 15 * clip.s);
+    const upPlane = new THREE.Plane(new THREE.Vector3(0, -1, 0), 17 * clip.s);
     const rad = (jawOpenDeg * Math.PI) / 180;
     const pivotWorld = new THREE.Vector3(
       (clip.pivot.x - clip.ctrX) * clip.s,
       clip.pivot.y * clip.s,
       (clip.pivot.z - clip.ctrZ) * clip.s
     );
-    const q0 = new THREE.Vector3(0, -12 * clip.s, 0); // point on lower plane
+    const q0 = new THREE.Vector3(0, -14 * clip.s, 0); // point on lower plane
     const q = q0.clone().sub(pivotWorld).applyAxisAngle(new THREE.Vector3(1, 0, 0), rad).add(pivotWorld);
     const n = new THREE.Vector3(0, 1, 0).applyAxisAngle(new THREE.Vector3(1, 0, 0), rad);
     const loPlane = new THREE.Plane(n, -n.dot(q));
@@ -1556,8 +1559,8 @@ export default function JawViewer() {
   const [issue, setIssue] = useState<string | null>(null);
   const [mode, setMode] = useState<"jaw" | "inspect">("jaw");
   const [inspectStyle, setInspectStyle] = useState<"cutaway" | "whole" | "xray">("cutaway");
-  const [showSocket] = useState(false); // v14 no bone block/gum skirt
-  const [showLabels, setShowLabels] = useState(false); // off by default: pins overlap the tooth
+  const [showSocket] = useState(true); // v17 education: bone/PDL/gingiva in cutaway
+  const [showLabels, setShowLabels] = useState(true); // v17 education labels on
   const [jawOpenDeg, setJawOpenDeg] = useState(3);
   const [xray, setXray] = useState(false);
   const [model, setModel] = useState<string | null>(null);
@@ -2087,6 +2090,9 @@ export default function JawViewer() {
                 {sel < 30 ? "Upper" : "Lower"} jaw · {sel < 30 ? ty.roots[0] : ty.roots[1]} · erupts{" "}
                 {sel < 30 ? ty.ero[0] : ty.ero[1]}
               </p>
+              {mode === "inspect" && (
+                <p className="text-xs opacity-75">Shown crown-up, root-down (textbook view) for every tooth, including upper teeth.</p>
+              )}
               {ty.extra && (
                 <p className="text-xs opacity-75 leading-relaxed pt-1 border-t border-line/70">
                   {ty.extra}

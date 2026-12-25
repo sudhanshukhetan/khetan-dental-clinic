@@ -49,6 +49,10 @@ const LAYER_INFO: Record<string, { title: string; desc: string }> = {
     title: "Alveolar Bone",
     desc: "Spongy trabecular jawbone surrounded by dense cortical bone that supports the tooth roots.",
   },
+  cej: {
+    title: "CEJ (Cementoenamel Junction)",
+    desc: "The neck line where crown enamel meets root cementum. Healthy gum sits just above it; exposed CEJ/root can feel sensitive.",
+  },
   apex: {
     title: "Apical Foramen",
     desc: "Tiny opening at the root tip where blood vessels and nerves enter and exit the tooth.",
@@ -419,7 +423,9 @@ export default function AnatomyCutaway({
     { id: "enamel", label: "Enamel", anchor: [crownW * 0.9, topH * 0.8, 0.02], pos: [crownW * 1.34, topH * 0.92, 0.08], desc: LAYER_INFO.enamel.desc, color: "#FAF7F0" },
     { id: "dentin", label: "Dentin", anchor: [-crownW * 0.52, topH * 0.46, 0.02], pos: [-crownW * 1.32, topH * 0.66, 0.08], desc: LAYER_INFO.dentin.desc, color: "#DFBF75" },
     { id: "pulp", label: "Pulp", anchor: [0, topH * 0.26, 0.03], pos: [crownW * 1.32, topH * 0.3, 0.1], desc: LAYER_INFO.pulp.desc, color: "#C84B55" },
-    { id: "cementum", label: "Cementum", anchor: [crownW * 0.5, -rootLen * 0.36, 0.02], pos: [crownW * 1.32, -rootLen * 0.3, 0.08], desc: LAYER_INFO.cementum.desc, color: "#E5D3AC" },
+    { id: "cementum", label: "Cementum", anchor: [crownW * 0.62, -rootLen * 0.36, 0.02], pos: [crownW * 1.32, -rootLen * 0.3, 0.08], desc: LAYER_INFO.cementum.desc, color: "#E5D3AC" },
+    { id: "cej", label: "CEJ (Neck)", anchor: [-crownW * 0.78, 0, 0.02], pos: [-crownW * 1.38, topH * 0.18, 0.08], desc: LAYER_INFO.cej.desc, color: "#B68D40" },
+    { id: "pdl", label: "Periodontal Ligament", anchor: [-crownW * 0.7, -rootLen * 0.55, 0.02], pos: [-crownW * 1.42, -rootLen * 0.58, 0.08], desc: LAYER_INFO.pdl.desc, color: "#D9A0A8" },
     ...(showSocket
       ? [
           { id: "gingiva", label: "Gingiva (Gum)", anchor: [-crownW * 1.02, 0.04, 0.02] as [number, number, number], pos: [-crownW * 1.38, 0.2, 0.08] as [number, number, number], desc: LAYER_INFO.gingiva.desc, color: "#C96E78" },

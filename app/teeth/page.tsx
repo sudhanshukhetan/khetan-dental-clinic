@@ -1,6 +1,7 @@
 "use client";
 import dynamic from "next/dynamic";
 import Link from "next/link";
+import { SmileSaathi } from "@/components/SmileSaathi";
 
 const JawViewer = dynamic(() => import("@/components/JawViewer"), {
   ssr: false,
@@ -38,9 +39,11 @@ export default function Teeth() {
         </p>
       </header>
       <JawViewer />
+      <div className="mt-10"><SmileSaathi /></div>
       <p className="text-center text-xs opacity-70 mt-6">
-        Model v16 · Anatomical 3D model: BodyParts3D, © The Database Center for Life
-        Science, licensed under CC BY 4.0. Educational model only — not a diagnosis. Questions about a tooth?{" "}
+        Model v17 · 3D jaw: &ldquo;Dental Jaw Model&rdquo; by vinish.dev
+        (https://vinish.dev/free-3d-models/), CC BY 4.0, modified (bases removed,
+        gums reshaped/recoloured, wisdom teeth derived). Educational model only — not a diagnosis. Questions about a tooth?{" "}
         <Link href="/#ask" className="underline">Ask the Doctor</Link> or{" "}
         <Link href="/#book" className="underline">book a check-up</Link>.
       </p>

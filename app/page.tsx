@@ -10,6 +10,7 @@ import { validateIndianPhone } from "@/lib/phone";
 import PhoneInput from "@/components/PhoneInput";
 import GoogleAuthButton from "@/components/GoogleAuthButton";
 import PatientInbox from "@/components/PatientInbox";
+import SmileSaathi from "@/components/SmileSaathi";
 import {
   type Slot,
   bookAppointment,
@@ -898,6 +899,10 @@ function Ask({ user }: { user: User | null }) {
             : "Local preview — questions are saved in this browser only; use WhatsApp or call to reach the clinic"}
         </span>
       </p>
+      <div className="mb-5">
+        <SmileSaathi />
+      </div>
+      <p className="text-sm font-medium mb-2">Or send your question directly to Dr. Prachi Khetan:</p>
       <form onSubmit={send} noValidate className="card p-5 sm:p-6 grid gap-3.5">
         <div className="grid sm:grid-cols-2 gap-3.5">
           <div>
