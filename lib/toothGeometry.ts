@@ -117,10 +117,10 @@ function buildCrownGeometry(k: number, worn = false, abraded = false, hero = fal
   const uvs: number[] = [];
   const indices: number[] = [];
 
-  const cNeck = new THREE.Color("#F3E8CC");
-  const cMid = new THREE.Color("#FFFFFF");
-  const cIncisal = new THREE.Color("#EDF3F4");
-  const cGroove = new THREE.Color("#C9B184");
+  const cNeck = new THREE.Color("#E9D6AC");
+  const cMid = new THREE.Color("#F7EFDB");
+  const cIncisal = new THREE.Color("#E6EEE9");
+  const cGroove = new THREE.Color("#A98A5A");
   const tmpColor = new THREE.Color();
 
   for (let iv = 0; iv <= segV; iv++) {
@@ -279,8 +279,10 @@ function buildCrownGeometry(k: number, worn = false, abraded = false, hero = fal
         const c5 = k === 6 ? Math.exp(-(Math.pow(nx - 0.72, 2) * 6.0 + Math.pow(nz - 0.05, 2) * 6.0)) : 0;
         const cusps = cuspAmp * (c1 + c2 * 1.05 + c3 * 0.96 + c4 * 0.92 + c5 * 0.62);
 
-        const mdGroove = -0.075 * Math.exp(-Math.pow(nz / 0.18, 2));
-        const blGroove = -0.068 * Math.exp(-Math.pow(nx / 0.18, 2));
+        const mdCentre = 0.07 * Math.sin(nx * 2.6 + k) + 0.03 * Math.sin(nx * 5.1);
+        const blCentre = 0.06 * Math.sin(nz * 2.9 + k * 1.7);
+        const mdGroove = -0.075 * Math.exp(-Math.pow((nz - mdCentre) / 0.17, 2));
+        const blGroove = -0.068 * Math.exp(-Math.pow((nx - blCentre) / 0.17, 2));
         const centralPit = -0.09 * Math.exp(-(nx * nx + nz * nz) * 5.0);
 
         // Oblique ridge (diagonal enamel bridge) + mesial/distal marginal ridges
@@ -294,11 +296,16 @@ function buildCrownGeometry(k: number, worn = false, abraded = false, hero = fal
         y += env * occOffset;
         // Cross fissures + diagonal buccal/lingual fissure extensions (stained in vertex colour)
         const diagFissure = Math.exp(-Math.pow((nz - 0.55 * Math.abs(nx)) / 0.13, 2)) * Math.max(0, nz);
+        const fissureBreak = 0.72 + 0.28 * Math.sin(nx * 9.3 + nz * 7.1 + k * 3.0);
         grooveFactor =
           env *
           Math.min(
             1,
-            (Math.exp(-Math.pow(nz / 0.2, 2)) + Math.exp(-Math.pow(nx / 0.2, 2))) * 0.7 + diagFissure * 0.4
+            ((Math.exp(-Math.pow((nz - mdCentre) / 0.19, 2)) +
+              Math.exp(-Math.pow((nx - blCentre) / 0.19, 2))) *
+              0.75 +
+              diagFissure * 0.45) *
+              fissureBreak
           );
 
         if (v > 0.92) {
@@ -333,7 +340,7 @@ function buildCrownGeometry(k: number, worn = false, abraded = false, hero = fal
         tmpColor.copy(cMid);
       }
       if (grooveFactor > 0.01 && !worn) {
-        tmpColor.lerp(cGroove, grooveFactor * 0.85);
+        tmpColor.lerp(cGroove, Math.min(1, grooveFactor) * 0.92);
       }
       // Subtle interproximal contact darkening on mesial/distal sides
       const prox = Math.pow(Math.abs(c), 3) * 0.05;
@@ -641,7 +648,7 @@ export function buildSculptedGumGeometry(
   const curve = new THREE.CatmullRomCurve3(points);
   const tubularSegments = 240;
   const radialSegments = 28;
-  const baseRadius = 0.56;
+  const baseRadius = 0.5;
   const geo = new THREE.TubeGeometry(curve, tubularSegments, baseRadius, radialSegments, false);
   const pos = geo.attributes.position as THREE.BufferAttribute;
   const dir = up ? 1 : -1;
@@ -665,8 +672,8 @@ export function buildSculptedGumGeometry(
     const stipple =
       Math.sin(u * 620 + Math.atan2(dz, dx) * 9) * Math.sin(u * 430 - dy * 14) * 0.008;
     // Flatten slightly on the outer gingival crest toward the root apex and widen vertically
-    const crestSide = dy * dir > 0 ? 1.38 : 0.82;
-    const outward = Math.hypot(dx, dz) > 0 ? 0.94 + scallop * 0.45 + stipple : 1;
+    const crestSide = dy * dir > 0 ? 1.16 : 0.84;
+    const outward = Math.hypot(dx, dz) > 0 ? 0.9 + scallop * 0.4 + stipple : 1;
 
     pos.setXYZ(
       i,
@@ -722,8 +729,8 @@ export function getDentalTextures(): TextureBundle | null {
   const [ec, ectx] = makeCanvas(512, 512);
   const eg = ectx.createLinearGradient(0, 512, 0, 0);
   eg.addColorStop(0.0, "#E7D7B2"); // natural warmer cervical enamel near gumline
-  eg.addColorStop(0.28, "#F2EAD6");
-  eg.addColorStop(0.68, "#F8F4EA");
+  eg.addColorStop(0.28, "#EDE0C4");
+  eg.addColorStop(0.68, "#F3EBD8");
   eg.addColorStop(0.92, "#EEF0EE"); // subtle translucent incisal edge
   eg.addColorStop(1.0, "#EAE8E1");
   ectx.fillStyle = eg;
@@ -816,7 +823,7 @@ export function getDentalTextures(): TextureBundle | null {
 
   // 6. Gingiva (gum) mottled coral-pink texture
   const [gc, gctx] = makeCanvas(256, 256);
-  gctx.fillStyle = "#DF7E88";
+  gctx.fillStyle = "#C96E78";
   gctx.fillRect(0, 0, 256, 256);
   for (let i = 0; i < 320; i++) {
     const x = (i * 97) % 256;
@@ -824,10 +831,10 @@ export function getDentalTextures(): TextureBundle | null {
     const r = 3 + (i % 10);
     gctx.fillStyle =
       i % 3 === 0
-        ? "rgba(195,78,94,0.16)"
+        ? "rgba(168,70,84,0.15)"
         : i % 3 === 1
-          ? "rgba(244,158,166,0.16)"
-          : "rgba(165,58,72,0.10)";
+          ? "rgba(222,140,148,0.14)"
+          : "rgba(140,52,64,0.10)";
     gctx.beginPath();
     gctx.arc(x, y, r, 0, Math.PI * 2);
     gctx.fill();
@@ -850,7 +857,7 @@ export function getDentalTextures(): TextureBundle | null {
   for (let i = 0; i < 46; i++) {
     const x0 = (i * 61) % 256;
     const y0 = (i * 89) % 256;
-    gctx.strokeStyle = "rgba(168,52,66,0.13)";
+    gctx.strokeStyle = "rgba(146,48,60,0.11)";
     gctx.lineWidth = 0.8;
     gctx.beginPath();
     gctx.moveTo(x0, y0);

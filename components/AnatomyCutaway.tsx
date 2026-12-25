@@ -1,6 +1,6 @@
 "use client";
 
-import { Html } from "@react-three/drei";
+import { Html, Line } from "@react-three/drei";
 import * as THREE from "three";
 import React, { useEffect, useMemo, useState } from "react";
 import { TOOTH_DIM, getDentalTextures, getRootSpecs, type RootSpec } from "@/lib/toothGeometry";
@@ -8,6 +8,9 @@ import { TOOTH_DIM, getDentalTextures, getRootSpecs, type RootSpec } from "@/lib
 type LayerInfo = {
   id: string;
   label: string;
+  /** Exact anatomical point the leader line touches. */
+  anchor: [number, number, number];
+  /** Label chip centre, offset outward clear of the model/UI. */
   pos: [number, number, number];
   desc: string;
   color: string;
@@ -78,6 +81,18 @@ function makeCutFace(pts: [number, number][]): THREE.BufferGeometry {
   }
   shape.closePath();
   const geo = new THREE.ShapeGeometry(shape, 32);
+  // ShapeGeometry UVs are raw XY coords; normalize to 0..1 so the dentin /
+  // bone / enamel procedural maps render as texture instead of one flat tone.
+  geo.computeBoundingBox();
+  const bb = geo.boundingBox!;
+  const uv = geo.attributes.uv as THREE.BufferAttribute;
+  const posAttr = geo.attributes.position as THREE.BufferAttribute;
+  const sx = bb.max.x - bb.min.x || 1;
+  const sy = bb.max.y - bb.min.y || 1;
+  for (let i = 0; i < uv.count; i++) {
+    uv.setXY(i, (posAttr.getX(i) - bb.min.x) / sx, (posAttr.getY(i) - bb.min.y) / sy);
+  }
+  uv.needsUpdate = true;
   return geo;
 }
 
@@ -389,16 +404,16 @@ export default function AnatomyCutaway({
   ]);
 
   const pins: LayerInfo[] = [
-    { id: "enamel", label: "Enamel", pos: [crownW * 1.35, topH * 0.92, 0.08], desc: LAYER_INFO.enamel.desc, color: "#FAF7F0" },
-    { id: "dentin", label: "Dentin", pos: [-crownW * 1.3, topH * 0.55, 0.08], desc: LAYER_INFO.dentin.desc, color: "#DFBF75" },
-    { id: "pulp", label: "Pulp", pos: [crownW * 1.25, topH * 0.18, 0.1], desc: LAYER_INFO.pulp.desc, color: "#C84B55" },
-    { id: "vessels", label: "Nerves & Vessels", pos: [-crownW * 1.35, -rootLen * 0.42, 0.1], desc: LAYER_INFO.vessels.desc, color: "#EAB308" },
-    { id: "cementum", label: "Cementum", pos: [crownW * 1.3, -rootLen * 0.3, 0.08], desc: LAYER_INFO.cementum.desc, color: "#E5D3AC" },
+    { id: "enamel", label: "Enamel", anchor: [crownW * 0.9, topH * 0.8, 0.02], pos: [crownW * 1.62, topH * 1.0, 0.08], desc: LAYER_INFO.enamel.desc, color: "#FAF7F0" },
+    { id: "dentin", label: "Dentin", anchor: [-crownW * 0.52, topH * 0.46, 0.02], pos: [-crownW * 1.58, topH * 0.66, 0.08], desc: LAYER_INFO.dentin.desc, color: "#DFBF75" },
+    { id: "pulp", label: "Pulp", anchor: [0, topH * 0.26, 0.03], pos: [crownW * 1.58, topH * 0.3, 0.1], desc: LAYER_INFO.pulp.desc, color: "#C84B55" },
+    { id: "vessels", label: "Nerves & Vessels", anchor: [0, -rootLen * 0.55, 0.03], pos: [-crownW * 1.62, -rootLen * 0.52, 0.1], desc: LAYER_INFO.vessels.desc, color: "#EAB308" },
+    { id: "cementum", label: "Cementum", anchor: [crownW * 0.5, -rootLen * 0.36, 0.02], pos: [crownW * 1.58, -rootLen * 0.3, 0.08], desc: LAYER_INFO.cementum.desc, color: "#E5D3AC" },
     ...(showSocket
       ? [
-          { id: "gingiva", label: "Gingiva (Gum)", pos: [-crownW * 1.55, 0.1, 0.08] as [number, number, number], desc: LAYER_INFO.gingiva.desc, color: "#E5838E" },
-          { id: "bone", label: "Alveolar Bone", pos: [crownW * 1.7, -rootLen * 0.72, 0.08] as [number, number, number], desc: LAYER_INFO.bone.desc, color: "#EADCC3" },
-          { id: "apex", label: "Apical Foramen", pos: [-crownW * 0.9, -rootLen - 0.18, 0.1] as [number, number, number], desc: LAYER_INFO.apex.desc, color: "#D62828" },
+          { id: "gingiva", label: "Gingiva (Gum)", anchor: [-crownW * 1.02, 0.04, 0.02] as [number, number, number], pos: [-crownW * 1.72, 0.2, 0.08] as [number, number, number], desc: LAYER_INFO.gingiva.desc, color: "#C96E78" },
+          { id: "bone", label: "Alveolar Bone", anchor: [crownW * 1.32, -rootLen * 0.7, 0.02] as [number, number, number], pos: [crownW * 1.86, -rootLen * 0.74, 0.08] as [number, number, number], desc: LAYER_INFO.bone.desc, color: "#EADCC3" },
+          { id: "apex", label: "Apical Foramen", anchor: [0, -rootLen - 0.02, 0.03] as [number, number, number], pos: [-crownW * 1.25, -rootLen - 0.3, 0.1] as [number, number, number], desc: LAYER_INFO.apex.desc, color: "#D62828" },
         ]
       : []),
   ];
@@ -409,8 +424,8 @@ export default function AnatomyCutaway({
   const ghost = issue === "missing";
   return (
     <group
-      scale={2.35}
-      position={[0, 0.4, 0]}
+      scale={1.72}
+      position={[0, 0.52, 0]}
       rotation={[
         issue === "impact" ? 0.42 : 0,
         issue === "crowd" ? 0.55 : 0,
@@ -446,19 +461,19 @@ export default function AnatomyCutaway({
           {/* Gingiva (Gum) collar */}
           <mesh geometry={gumGeo}>
             <meshPhysicalMaterial
-              color={gumInflamed ? "#C72B31" : "#E5838E"}
+              color={gumInflamed ? "#B02A30" : "#C96E78"}
               map={tex?.gumMap ?? null}
               bumpMap={tex?.gumBump ?? null}
               bumpScale={0.028}
-              roughness={gumInflamed ? 0.28 : 0.36}
-              clearcoat={0.85}
+              roughness={gumInflamed ? 0.36 : 0.5}
+              clearcoat={0.4}
               clearcoatRoughness={0.22}
               side={THREE.DoubleSide}
             />
           </mesh>
           <mesh geometry={gumCutGeo} position={[0, 0, 0.004]}>
             <meshStandardMaterial
-              color={gumInflamed ? "#B8252A" : "#D66E7A"}
+              color={gumInflamed ? "#A32429" : "#BE5F6B"}
               roughness={0.5}
             />
           </mesh>
@@ -535,8 +550,11 @@ export default function AnatomyCutaway({
       </mesh>
       <mesh geometry={enamelCutGeo} position={[0, 0, 0.008]}>
         <meshPhysicalMaterial
-          color={issue === "disc" ? "#C5A052" : "#F5F2EA"}
-          roughness={0.18}
+          color={issue === "disc" ? "#C5A052" : "#F1E9D6"}
+          map={tex?.enamelMap ?? null}
+          bumpMap={tex?.enamelBump ?? null}
+          bumpScale={0.004}
+          roughness={0.24}
           clearcoat={0.9}
           transparent={ghost}
           opacity={ghost ? 0.3 : 1}
@@ -670,7 +688,19 @@ export default function AnatomyCutaway({
         pins.map((p) => {
           const isOpen = activePin === p.id;
           return (
-            <Html key={p.id} position={p.pos} center distanceFactor={10} zIndexRange={[20, 0]}>
+            <group key={p.id}>
+              <Line
+                points={[p.anchor, [p.pos[0] * 0.82, p.pos[1], p.pos[2]]]}
+                color="#8C6924"
+                lineWidth={1}
+                transparent
+                opacity={0.75}
+              />
+              <mesh position={p.anchor}>
+                <sphereGeometry args={[0.032, 12, 10]} />
+                <meshStandardMaterial color="#8C6924" emissive="#8C6924" emissiveIntensity={0.4} />
+              </mesh>
+            <Html position={p.pos} center distanceFactor={13} zIndexRange={[20, 0]}>
               <div className="relative flex flex-col items-center">
                 <button
                   type="button"
@@ -698,6 +728,7 @@ export default function AnatomyCutaway({
                 )}
               </div>
             </Html>
+            </group>
           );
         })}
     </group>

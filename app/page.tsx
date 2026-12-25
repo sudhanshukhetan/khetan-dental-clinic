@@ -474,22 +474,28 @@ function Booking({
   }, [selectedService]);
 
   const [slotsErr, setSlotsErr] = useState("");
+  const [slotsLoading, setSlotsLoading] = useState(true);
 
   useEffect(() => {
     setSel(null);
     setSlotsErr("");
     if (!f.date) {
       setSlots([]);
+      setSlotsLoading(false);
       return;
     }
+    setSlotsLoading(true);
+    setSlots([]);
     return subscribeOpenSlotsForDate(
       f.date,
       (res) => {
         setSlotsErr("");
         setSlots(res);
+        setSlotsLoading(false);
       },
       (err) => {
         setSlotsErr(err);
+        setSlotsLoading(false);
       }
     );
   }, [f.date]);
@@ -652,7 +658,13 @@ function Booking({
                 {slotsErr}
               </span>
             )}
-            {f.date && !slotsErr && !slots.length && (
+            {f.date && slotsLoading && !slotsErr && (
+              <span className="col-span-2 flex items-center gap-2 text-sm opacity-80" role="status" aria-live="polite">
+                <span className="inline-block size-4 animate-spin rounded-full border-2 border-brass/30 border-t-brass" aria-hidden="true" />
+                Loading available slots…
+              </span>
+            )}
+            {f.date && !slotsLoading && !slotsErr && !slots.length && (
               <span className="col-span-2 text-sm opacity-80">
                 No open online slots on {formatDateIN(f.date)}. Try another date above, or{" "}
                 <a className="underline" href={waUrl(`Hello Khetan Dental Care, are there any appointments available on ${formatDateIN(f.date)}?`)} target="_blank" rel="noopener noreferrer">ask on WhatsApp</a>.
