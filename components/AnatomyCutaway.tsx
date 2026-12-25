@@ -128,7 +128,7 @@ export default function AnatomyCutaway({
   const crownH = d.h;
   const worn = issue === "wear";
   const topH = worn ? crownH * 0.76 : crownH;
-  const rootLen = d.rl * 0.62;
+  const rootLen = d.rl * 0.62 * 0.85; // v15 shorter root, no carrot
   const multiRoot = isMolar || (k === 4 && up);
   const rootSpread = multiRoot ? (isMolar ? 0.42 : 0.28) : 0;
 
@@ -137,22 +137,22 @@ export default function AnatomyCutaway({
     useMemo(() => {
       // Enamel outer silhouette (right side r >= 0, mirrored smoothly via Lathe + Shape)
       const cuspDip = isMolar || isPremolar ? (worn ? 0.02 : 0.16) : 0;
-      const topR = isMolar ? 0.86 : isPremolar ? 0.76 : k === 3 ? 0.5 : 0.6;
+      const topR = isMolar ? 0.86 : isPremolar ? 0.8 : k === 3 ? 0.42 : 0.82;
       const enamelOuter: [number, number][] = [
         [crownW * 0.8, 0.0],
         [crownW * 0.98, topH * 0.32],
-        [crownW * 1.0, topH * 0.6],
-        [crownW * topR, topH * 0.94],
-        [crownW * topR * 0.55, topH - cuspDip * 0.6],
+        [crownW * 1.0, topH * 0.62],
+        [crownW * topR, topH * 0.96],
+        [crownW * topR * 0.6, topH - cuspDip * 0.6],
         [0.01, topH - cuspDip],
       ];
 
       // Dentin outer silhouette (slightly inside enamel in crown, continues down root)
       const dentinOuter: [number, number][] = [
-        [0.01, topH * 0.74 - cuspDip * 0.5],
-        [crownW * 0.54, topH * 0.72],
-        [crownW * 0.78, topH * 0.4],
-        [crownW * 0.72, 0.02],
+        [0.01, topH * 0.86 - cuspDip * 0.5],
+        [crownW * 0.66, topH * 0.84],
+        [crownW * 0.88, topH * 0.44],
+        [crownW * 0.74, 0.02],
         [crownW * 0.64, -rootLen * 0.35],
         [crownW * 0.44, -rootLen * 0.75],
         [0.14, -rootLen],
@@ -164,32 +164,32 @@ export default function AnatomyCutaway({
         [-crownW * 0.8, 0],
         [-crownW * 0.98, topH * 0.32],
         [-crownW * 1.0, topH * 0.6],
-        [-crownW * (isMolar ? 0.86 : isPremolar ? 0.76 : k === 3 ? 0.5 : 0.6), topH * 0.94],
+        [-crownW * (isMolar ? 0.86 : isPremolar ? 0.8 : k === 3 ? 0.42 : 0.82), topH * 0.94],
         [-crownW * 0.34, topH - cuspDip * 0.6],
         [0, topH - cuspDip],
         [crownW * 0.34, topH - cuspDip * 0.6],
-        [crownW * (isMolar ? 0.86 : isPremolar ? 0.76 : k === 3 ? 0.5 : 0.6), topH * 0.94],
+        [crownW * (isMolar ? 0.86 : isPremolar ? 0.8 : k === 3 ? 0.42 : 0.82), topH * 0.94],
         [crownW * 1.0, topH * 0.6],
         [crownW * 0.98, topH * 0.32],
         [crownW * 0.8, 0],
-        [crownW * 0.72, 0.02],
-        [crownW * 0.78, topH * 0.4],
-        [crownW * 0.54, topH * 0.72],
-        [0, topH * 0.74 - cuspDip * 0.5],
-        [-crownW * 0.54, topH * 0.72],
-        [-crownW * 0.78, topH * 0.4],
+        [crownW * 0.74, 0.02],
+        [crownW * 0.88, topH * 0.44],
+        [crownW * 0.66, topH * 0.84],
+        [0, topH * 0.86 - cuspDip * 0.5],
+        [-crownW * 0.66, topH * 0.84],
+        [-crownW * 0.88, topH * 0.44],
         [-crownW * 0.72, 0.02],
       ];
 
       const dentinFacePts: [number, number][] = multiRoot
         ? [
-            [-crownW * 0.72, 0.02],
-            [-crownW * 0.78, topH * 0.4],
-            [-crownW * 0.54, topH * 0.72],
-            [0, topH * 0.74 - cuspDip * 0.5],
-            [crownW * 0.54, topH * 0.72],
-            [crownW * 0.78, topH * 0.4],
-            [crownW * 0.72, 0.02],
+            [-crownW * 0.74, 0.02],
+            [-crownW * 0.88, topH * 0.44],
+            [-crownW * 0.66, topH * 0.84],
+            [0, topH * 0.86 - cuspDip * 0.5],
+            [crownW * 0.66, topH * 0.84],
+            [crownW * 0.88, topH * 0.44],
+            [crownW * 0.74, 0.02],
             // Right root
             [crownW * 0.68, -rootLen * 0.32],
             [rootSpread + 0.24, -rootLen * 0.75],
@@ -204,13 +204,13 @@ export default function AnatomyCutaway({
             [-crownW * 0.68, -rootLen * 0.32],
           ]
         : [
-            [-crownW * 0.72, 0.02],
-            [-crownW * 0.78, topH * 0.4],
-            [-crownW * 0.54, topH * 0.72],
-            [0, topH * 0.74 - cuspDip * 0.5],
-            [crownW * 0.54, topH * 0.72],
-            [crownW * 0.78, topH * 0.4],
-            [crownW * 0.72, 0.02],
+            [-crownW * 0.74, 0.02],
+            [-crownW * 0.88, topH * 0.44],
+            [-crownW * 0.66, topH * 0.84],
+            [0, topH * 0.86 - cuspDip * 0.5],
+            [crownW * 0.66, topH * 0.84],
+            [crownW * 0.88, topH * 0.44],
+            [crownW * 0.74, 0.02],
             [crownW * 0.62, -rootLen * 0.38],
             [crownW * 0.4, -rootLen * 0.78],
             [0.11, -rootLen],
@@ -219,30 +219,40 @@ export default function AnatomyCutaway({
             [-crownW * 0.62, -rootLen * 0.38],
           ];
 
+      // v15 pulp: one smooth teardrop — rounded chamber bulb in the
+      // crown tapering into a narrow canal (no ribbon, no horns).
       const pulpFacePts: [number, number][] = multiRoot
         ? [
-            [-crownW * 0.28, topH * 0.44],
-            [-0.18, topH * 0.52],
-            [0, topH * 0.46],
-            [0.18, topH * 0.52],
-            [crownW * 0.28, topH * 0.44],
-            [crownW * 0.22, 0.04],
-            [rootSpread + 0.05, -rootLen * 0.96],
-            [rootSpread - 0.04, -rootLen * 0.96],
-            [0.05, -rootLen * 0.14],
-            [-0.05, -rootLen * 0.14],
-            [-rootSpread + 0.04, -rootLen * 0.96],
-            [-rootSpread - 0.05, -rootLen * 0.96],
-            [-crownW * 0.22, 0.04],
+            [0, topH * 0.62],
+            [crownW * 0.3, topH * 0.56],
+            [crownW * 0.34, topH * 0.4],
+            [crownW * 0.26, topH * 0.18],
+            [rootSpread + 0.07, -rootLen * 0.3],
+            [rootSpread + 0.035, -rootLen * 0.92],
+            [rootSpread - 0.035, -rootLen * 0.92],
+            [0.06, -rootLen * 0.22],
+            [-0.06, -rootLen * 0.22],
+            [-rootSpread + 0.035, -rootLen * 0.92],
+            [-rootSpread - 0.035, -rootLen * 0.92],
+            [-rootSpread - 0.07, -rootLen * 0.3],
+            [-crownW * 0.26, topH * 0.18],
+            [-crownW * 0.34, topH * 0.4],
+            [-crownW * 0.3, topH * 0.56],
           ]
         : [
-            [-crownW * 0.17, topH * 0.5],
-            [0, topH * 0.64],
-            [crownW * 0.17, topH * 0.5],
-            [crownW * 0.11, 0.02],
-            [0.028, -rootLen * 0.94],
-            [-0.028, -rootLen * 0.94],
-            [-crownW * 0.11, 0.02],
+            [0, topH * 0.66],
+            [crownW * 0.22, topH * 0.58],
+            [crownW * 0.26, topH * 0.42],
+            [crownW * 0.18, topH * 0.2],
+            [crownW * 0.09, 0.0],
+            [0.035, -rootLen * 0.5],
+            [0.018, -rootLen * 0.92],
+            [-0.018, -rootLen * 0.92],
+            [-0.035, -rootLen * 0.5],
+            [-crownW * 0.09, 0.0],
+            [-crownW * 0.18, topH * 0.2],
+            [-crownW * 0.26, topH * 0.42],
+            [-crownW * 0.22, topH * 0.58],
           ];
 
       // Alveolar Bone socket cutaway
@@ -490,12 +500,12 @@ export default function AnatomyCutaway({
       <group position={[0, -explode * 0.12, -explode * 0.45]}>
       <mesh geometry={dentinGeo} castShadow>
         <meshPhysicalMaterial
-          color="#F2E4C4"
+          color="#F7ECD2"
           map={tex?.dentinMap ?? null}
           bumpMap={tex?.boneBump ?? null}
-          bumpScale={0.01}
-          roughness={0.48}
-          clearcoat={0.3}
+          bumpScale={0.006}
+          roughness={0.62}
+          clearcoat={0.12}
           clearcoatRoughness={0.4}
           envMapIntensity={0.8}
           side={THREE.DoubleSide}
@@ -503,11 +513,11 @@ export default function AnatomyCutaway({
       </mesh>
       <mesh geometry={dentinCutGeo} position={[0, 0, 0.006]}>
         <meshStandardMaterial
-          color="#FFFFFF"
+          color="#FBF3DE"
           map={tex?.dentinCutMap ?? null}
           bumpMap={tex?.boneBump ?? null}
-          bumpScale={0.012}
-          roughness={0.46}
+          bumpScale={0.006}
+          roughness={0.62}
           transparent={ghost}
           opacity={ghost ? 0.3 : 1}
         />
@@ -562,21 +572,13 @@ export default function AnatomyCutaway({
       <group position={[0, explode * 0.18, explode * 0.9]}>
       <mesh geometry={pulpCutGeo} position={[0, 0, 0.011]}>
         <meshPhysicalMaterial
-          color={pulpInflamed ? "#B91C1C" : "#8E2A36"}
+          color={pulpInflamed ? "#B91C1C" : "#9E3542"}
           roughness={0.34}
           clearcoat={0.75}
           clearcoatRoughness={0.22}
           envMapIntensity={0.9}
         />
       </mesh>
-      {/* Pulp horns pointing into each cusp */}
-      {(isMolar ? [-0.42, 0.42] : isPremolar ? [-0.3, 0.3] : [0]).map((hx, i) => (
-        <mesh key={`ph${i}`} position={[hx * crownW, topH * 0.56, 0.012]} scale={[0.05, topH * 0.13, 0.03]}>
-          <sphereGeometry args={[1, 14, 10]} />
-          <meshPhysicalMaterial color={pulpInflamed ? "#B91C1C" : "#8E2A36"} roughness={0.34} clearcoat={0.75} />
-        </mesh>
-      ))}
-
       {/* 5. Arteries (Red), Veins (Blue) & Nerves (Yellow) */}
       {/* v14: vessel sticks removed; pulp is one teardrop */}
       </group>

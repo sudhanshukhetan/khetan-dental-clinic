@@ -217,11 +217,11 @@ function FxMesh({
           {/* Natural vascularized crimson pulp chamber & root canals (no neon glow) */}
           <mesh position={[0, d.h * 0.62, 0]} scale={[d.w * 0.15, d.h * 0.3, d.d * 0.11]}>
             <sphereGeometry args={[1, 20, 16]} />
-            <meshStandardMaterial color="#8E4A50" roughness={0.55} transparent opacity={0.62} />
+            <meshStandardMaterial color="#A63A4A" emissive="#5A1622" emissiveIntensity={0.35} roughness={0.45} transparent opacity={0.85} />
           </mesh>
           {pulpGeos.map((g, i) => (
             <mesh key={i} geometry={g}>
-              <meshStandardMaterial color="#8E4A50" roughness={0.55} transparent opacity={0.62} />
+              <meshStandardMaterial color="#A63A4A" emissive="#5A1622" emissiveIntensity={0.35} roughness={0.45} transparent opacity={0.85} />
             </mesh>
           ))}
         </group>
@@ -377,7 +377,9 @@ function AnatomicalTooth({
   isolated?: boolean;
 }) {
   const k = f % 10;
-  const d = TOOTH_DIM[k];
+  const baseDim = TOOTH_DIM[k];
+  // v15 Inspect: root-axis compressed to 0.72 (overlays/pulp follow).
+  const d: ToothDim = isolated ? { ...baseDim, w: baseDim.w * 1.05, rl: baseDim.rl * 0.72 } : baseDim;
   const up = f < 30;
   const L = LAYOUT[f];
   const fx: Fx = sel && issue ? MOD[issue] ?? {} : {};
@@ -451,6 +453,7 @@ function AnatomicalTooth({
       {/* Sculpted Anatomical Crown */}
       <mesh
         geometry={crownGeo}
+        scale={isolated ? [1.05, 1, 1.04] : [1, 1, 1]}
         renderOrder={xrayEnamel ? 2 : 0}
         castShadow
         receiveShadow
@@ -465,18 +468,18 @@ function AnatomicalTooth({
         {...hoverHandlers}
       >
         <meshPhysicalMaterial
-          color={xrayEnamel ? "#B9CBD6" : enamelTint}
+          color={xrayEnamel ? "#EAF4FF" : enamelTint}
           vertexColors={!fx.stain && !fx.dead}
           map={enamelMap ?? null}
           bumpMap={tex?.enamelBump ?? null}
           bumpScale={isolated ? 0.006 : 0.012}
           roughnessMap={fx.stain ? null : tex?.enamelRough ?? null}
-          roughness={fx.stain ? 0.42 : 0.34}
+          roughness={fx.stain ? 0.42 : k === 3 ? 0.22 : 0.3 + (variation.shade - 0.965) * 1.2}
           metalness={0}
           ior={1.62}
-          envMapIntensity={isolated ? 0.75 : 0.6}
-          specularIntensity={0.65}
-          clearcoat={fx.stain ? 0.3 : 0.38}
+          envMapIntensity={isolated ? 0.85 : k === 3 ? 0.95 : 0.65}
+          specularIntensity={k === 3 ? 0.95 : 0.7}
+          clearcoat={fx.stain ? 0.3 : k === 3 ? 0.55 : 0.42}
           clearcoatRoughness={0.28}
           clearcoatRoughnessMap={tex?.enamelRough ?? null}
           sheen={0}
@@ -494,8 +497,8 @@ function AnatomicalTooth({
           transparent={isTranslucent}
           opacity={effectiveOpacity}
           depthWrite={!isTranslucent || effectiveOpacity > 0.7}
-          emissive={sel && !isolated ? "#C98A1B" : hovered ? "#8A6A2F" : "#000000"}
-          emissiveIntensity={sel && !isolated ? 0.2 : hovered ? 0.1 : 0}
+          emissive={xrayEnamel ? "#8FB4CC" : sel && !isolated ? "#C98A1B" : hovered ? "#8A6A2F" : "#000000"}
+          emissiveIntensity={xrayEnamel ? 0.38 : sel && !isolated ? 0.2 : hovered ? 0.1 : 0}
         />
       </mesh>
 
@@ -510,6 +513,7 @@ function AnatomicalTooth({
         <mesh
           key={i}
           geometry={rGeo}
+          scale={isolated ? [1, 0.72, 1] : [1, 1, 1]}
           renderOrder={1}
           castShadow={isolated}
           onClick={
@@ -565,7 +569,7 @@ function AnatomicalTooth({
     // Fill ~70% of frame height (view height at reset distance 13.8,
     // fov 38, is ~9.5 units). Textbook Inspect orientation for every
     // tooth: crown UP, root DOWN (upper teeth flipped from jaw pose).
-    const totalH = d.h + d.rl * 0.62;
+    const totalH = d.h + d.rl * 0.62; // d.rl already 0.72-compressed when isolated
     const isoScale = 6.6 / totalH;
     const centreY = (d.h - d.rl * 0.62) / 2; // midpoint crown tip..apex
     return (
@@ -585,7 +589,7 @@ function AnatomicalTooth({
   );
 }
 
-function InternalHealthyPulp({ k, up, d }: { k: number; up: boolean; d: ToothDim }) {
+function InternalHealthyPulp({ k, up, d, faint = false, clipPlane = null }: { k: number; up: boolean; d: ToothDim; faint?: boolean; clipPlane?: THREE.Plane | null }) {
   const rootSpecs = useMemo(() => getRootSpecs(k, up, d.rl), [k, up, d.rl]);
   const canals = useMemo(
     () => rootSpecs.map((s) => buildPulpCanalGeometry(s, d.h)),
@@ -593,14 +597,14 @@ function InternalHealthyPulp({ k, up, d }: { k: number; up: boolean; d: ToothDim
   );
   useEffect(() => () => canals.forEach((g) => g.dispose()), [canals]);
   const mat = (
-    <meshPhysicalMaterial color="#8E4A50" emissive="#4A242A" emissiveIntensity={0.08} roughness={0.5} transparent opacity={0.58} clearcoat={0.3} clearcoatRoughness={0.4} />
+    <meshPhysicalMaterial color="#A63A4A" emissive="#6E1B2A" emissiveIntensity={faint ? 0.3 : 0.45} roughness={0.42} transparent opacity={faint ? 0.62 : 0.9} clearcoat={0.3} clearcoatRoughness={0.4} clippingPlanes={clipPlane ? [clipPlane] : null} clipShadows />
   );
   // v14: single smooth tapered teardrop pulp (chamber merging into
   // canals via buildPulpCanalGeometry profile) — no ball, no horns.
   return (
     <group>
       {canals.map((g, i) => (
-        <mesh key={i} geometry={g}>
+        <mesh key={i} geometry={g} renderOrder={4}>
           {mat}
         </mesh>
       ))}
@@ -654,7 +658,7 @@ function SculptedGum({
           clearcoatRoughness={0.6}
           side={THREE.DoubleSide}
           transparent={xray}
-          opacity={xray ? 0.07 : 1}
+          opacity={xray ? 0.05 : 1}
           depthWrite={!xray}
         />
       </mesh>
@@ -695,7 +699,7 @@ function SculptedGum({
           envMapIntensity={0.45}
           side={THREE.DoubleSide}
           transparent={xray}
-          opacity={xray ? 0.13 : 1}
+          opacity={xray ? 0.08 : 1}
           depthWrite={!xray}
         />
       </mesh>
@@ -767,6 +771,46 @@ const fdiOf = (o: THREE.Object3D | null): number | null => {
   return null;
 };
 
+/* v15 enamel shading: absolute vertex-colour gradient (warm neck ->
+   bright, slightly blue-translucent incisal/occlusal edge; warmer
+   dentin root) with subtle per-tooth variation. Canine tips get a
+   brighter, glossier highlight so the point reads by shading alone. */
+function paintEnamelGradient(geo: THREE.BufferGeometry, f: number) {
+  const pos = geo.attributes.position as THREE.BufferAttribute;
+  geo.computeBoundingBox();
+  const bb = geo.boundingBox!;
+  const up = f < 30;
+  const k = f % 10;
+  const rnd = (seed: number) => {
+    const x = Math.sin(f * 127.1 + seed * 311.7) * 43758.5453;
+    return x - Math.floor(x);
+  };
+  const shade = 0.94 + rnd(5) * 0.06;
+  const warm = (rnd(7) - 0.5) * 0.03 + (k === 3 ? 0.018 : 0); // canines a touch deeper
+  const colors = new Float32Array(pos.count * 3);
+  const cRoot = new THREE.Color(0.82, 0.70, 0.52);
+  const cNeck = new THREE.Color(0.93, 0.84, 0.66);
+  const cMid = new THREE.Color(0.99, 0.96, 0.89);
+  const cEdge = new THREE.Color(0.94, 0.98, 1.0); // translucent blue-white edge
+  const tmp = new THREE.Color();
+  const span = Math.max(bb.max.y - bb.min.y, 1e-6);
+  for (let i = 0; i < pos.count; i++) {
+    const t = (pos.getY(i) - bb.min.y) / span; // 0 bottom .. 1 top
+    const crown = up ? 1 - t : t; // 0 apex .. 1 crown tip
+    if (crown < 0.42) tmp.copy(cRoot).lerp(cNeck, Math.max(0, crown / 0.42));
+    else if (crown < 0.72) tmp.copy(cNeck).lerp(cMid, (crown - 0.42) / 0.3);
+    else tmp.copy(cMid).lerp(cEdge, (crown - 0.72) / 0.28);
+    // canine point emphasis: brighten the cusp tip band
+    if (k === 3 && crown > 0.86) tmp.lerp(new THREE.Color(1, 1, 1), (crown - 0.86) / 0.14 * 0.55);
+    // faint vertical enamel mottling, deterministic per tooth
+    const m = 1 + 0.014 * Math.sin(pos.getX(i) * 2.3 + f) * Math.sin(pos.getY(i) * 3.1);
+    colors[i * 3] = Math.min(1, tmp.r * shade * m + warm);
+    colors[i * 3 + 1] = Math.min(1, tmp.g * shade * m);
+    colors[i * 3 + 2] = Math.min(1, tmp.b * shade * m - warm * 0.6);
+  }
+  geo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+}
+
 function ModelJaw({
   url,
   sel,
@@ -800,6 +844,18 @@ function ModelJaw({
         o.castShadow = true;
         o.receiveShadow = true;
         const f = fdiOf(o);
+        if (f) {
+          o.geometry = o.geometry.clone();
+          paintEnamelGradient(o.geometry, f);
+          const k = f % 10;
+          o.material.vertexColors = true;
+          o.material.roughness = k === 3 ? 0.2 : 0.27 + ((f * 37) % 10) * 0.012;
+          if ("clearcoat" in o.material) o.material.clearcoat = k === 3 ? 0.55 : 0.4;
+          if ("envMapIntensity" in o.material) o.material.envMapIntensity = k === 3 ? 1.0 : 0.75;
+          o.material.clipShadows = true;
+        } else if (/^gum/i.test(o.name)) {
+          o.material.clipShadows = true;
+        }
         if (f) (teeth[f] ??= { meshes: [], box: new THREE.Box3(), centre: new THREE.Vector3() }).meshes.push(o);
         else if (/^gum/i.test(o.name)) gums.push(o);
       }
@@ -823,6 +879,7 @@ function ModelJaw({
     });
     const clip = {
       s: wrap.scale.x,
+      ctrX: ctr.x,
       ctrZ: ctr.z,
       pivot: arches.lower ? (arches.lower as any).position.clone() : new THREE.Vector3(0, 6, -53.4),
     };
@@ -836,33 +893,50 @@ function ModelJaw({
       arches.lower.visible = archView !== "upper";
       arches.lower.rotation.x = (jawOpenDeg * Math.PI) / 180;
     }
-    // v14: original anatomical teeth/gingiva, presented as a cropped
-    // dental study model — clip roots/flange beyond the gum band in jaw
-    // view (full roots return in X-Ray Gums / Inspect / wide jaw-open).
-    const cropped = !xray && jawOpenDeg <= 8;
+  }, [arches, archView, jawOpenDeg]);
+
+  // v15: clipping ALWAYS on in jaw view — roots/flange never leave the
+  // gum band, including jaw-open and X-Ray (no fangs/icicles). The
+  // lower plane rotates with the lower arch about the TMJ pivot so
+  // opening the jaw never clips the lower crowns.
+  const clipPlanes = useMemo(() => {
     const upPlane = new THREE.Plane(new THREE.Vector3(0, -1, 0), 15 * clip.s);
-    const loPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 12 * clip.s);
-    Object.entries(teeth).forEach(([f, t]) =>
-      t.meshes.forEach((m) => { m.material.clippingPlanes = cropped ? [+f < 30 ? upPlane : loPlane] : null; })
+    const rad = (jawOpenDeg * Math.PI) / 180;
+    const pivotWorld = new THREE.Vector3(
+      (clip.pivot.x - clip.ctrX) * clip.s,
+      clip.pivot.y * clip.s,
+      (clip.pivot.z - clip.ctrZ) * clip.s
     );
-    gums.forEach((m) => { m.material.clippingPlanes = cropped ? [/Upper/.test(m.name) ? upPlane : loPlane] : null; });
-  }, [arches, archView, jawOpenDeg, teeth, gums, xray, clip]);
+    const q0 = new THREE.Vector3(0, -12 * clip.s, 0); // point on lower plane
+    const q = q0.clone().sub(pivotWorld).applyAxisAngle(new THREE.Vector3(1, 0, 0), rad).add(pivotWorld);
+    const n = new THREE.Vector3(0, 1, 0).applyAxisAngle(new THREE.Vector3(1, 0, 0), rad);
+    const loPlane = new THREE.Plane(n, -n.dot(q));
+    return { upPlane, loPlane };
+  }, [clip, jawOpenDeg]);
+
+  useEffect(() => {
+    Object.entries(teeth).forEach(([f, t]) =>
+      t.meshes.forEach((m) => { m.material.clippingPlanes = [+f < 30 ? clipPlanes.upPlane : clipPlanes.loPlane]; })
+    );
+    gums.forEach((m) => { m.material.clippingPlanes = [/Upper/.test(m.name) ? clipPlanes.upPlane : clipPlanes.loPlane]; });
+  }, [teeth, gums, clipPlanes]);
 
   useEffect(() => {
     Object.entries(teeth).forEach(([f, t]) =>
       t.meshes.forEach((m) => {
         const s = +f === sel;
         const fx = s && issue ? MOD[issue] ?? {} : {};
-        m.material.emissive?.set(s ? "#B68D40" : "#000000");
+        m.material.emissive?.set(xray ? "#8FB4CC" : s ? "#B68D40" : "#000000");
         if (m.material.emissiveIntensity !== undefined)
-          m.material.emissiveIntensity = s ? 0.55 : 0;
+          m.material.emissiveIntensity = xray ? (s ? 0.5 : 0.34) : s ? 0.55 : 0;
         if (m.material.color) {
-          if (s && issue === "disc") m.material.color.set("#D8C49A");
+          if (xray) m.material.color.set(s ? "#FFFFFF" : "#EAF4FF");
+          else if (s && issue === "disc") m.material.color.set("#D8C49A");
           else if (s && issue === "trauma") m.material.color.set("#B9AFA4");
           else if (s) m.material.color.set("#F3D9A4");
           else m.material.color.set("#FFFFFF");
         }
-        const op = xray && !s ? Math.min(fx.opacity ?? 1, 0.55) : fx.opacity ?? 1;
+        const op = xray ? Math.min(fx.opacity ?? 1, s ? 0.92 : 0.8) : fx.opacity ?? 1;
         m.material.transparent = op < 1;
         m.material.opacity = op;
         m.material.depthWrite = op >= 0.99;
@@ -871,13 +945,28 @@ function ModelJaw({
     );
     gums.forEach((m) => {
       m.material.transparent = xray;
-      m.material.opacity = xray ? 0.16 : 1;
+      m.material.opacity = xray ? 0.07 : 1;
+      m.material.color?.set(xray ? "#7FA3B8" : "#FFFFFF");
       m.material.depthWrite = !xray;
       m.renderOrder = xray ? 3 : 0;
       m.material.needsUpdate = true;
     });
   }, [sel, issue, teeth, gums, xray]);
 
+  const pivotWorld = new THREE.Vector3(
+    (clip.pivot.x - clip.ctrX) * clip.s,
+    clip.pivot.y * clip.s,
+    (clip.pivot.z - clip.ctrZ) * clip.s
+  );
+  const jawRad = (jawOpenDeg * Math.PI) / 180;
+  const followArch = (node: React.ReactNode, up: boolean, key?: string) =>
+    up ? (
+      <React.Fragment key={key}>{node}</React.Fragment>
+    ) : (
+      <group key={key} position={pivotWorld} rotation={[jawRad, 0, 0]}>
+        <group position={pivotWorld.clone().negate()}>{node}</group>
+      </group>
+    );
   const selInArch = sel !== null && (archView === "full" || (archView === "upper") === sel < 30);
   const t = sel && selInArch ? teeth[sel] : null;
   let ov = null;
@@ -885,7 +974,7 @@ function ModelJaw({
     const s = t.box.getSize(new THREE.Vector3());
     const c = t.centre;
     const up = sel < 30;
-    const d: ToothDim = { w: s.x * 0.85, d: s.z * 0.85, h: s.y * 0.42, rl: s.y * 0.58 };
+    const d: ToothDim = { w: s.x * 0.85, d: s.z * 0.85, h: s.y * 0.42, rl: s.y * 0.92 };
     // FxMesh/pulp are built crown-up from the neck; flip for upper teeth.
     const neckY = c.y + (up ? s.y * 0.08 : -s.y * 0.08);
     ov = (
@@ -894,7 +983,7 @@ function ModelJaw({
           <FxMesh k={issue} d={d} toothType={sel % 10} up={up} />
         )}
         {xray && issue !== "pulp" && (
-          <InternalHealthyPulp k={sel % 10} up={up} d={d} />
+          <InternalHealthyPulp k={sel % 10} up={up} d={d} clipPlane={up ? clipPlanes.upPlane : clipPlanes.loPlane} />
         )}
         {/* selection ring around the crown */}
         <mesh position={[0, d.h * 0.45, 0]} rotation={[Math.PI / 2, 0, 0]} renderOrder={5}>
@@ -904,8 +993,28 @@ function ModelJaw({
       </group>
     );
   }
+  // v15 X-Ray: pulp visible in every tooth (faint), selected tooth
+  // gets the stronger overlay below. All clipped to the gum band.
+  const xrayPulps = xray
+    ? Object.entries(teeth)
+        .filter(([f]) => +f !== sel && (archView === "full" || (archView === "upper") === +f < 30))
+        .map(([f, t]) => {
+          const s = t.box.getSize(new THREE.Vector3());
+          const up = +f < 30;
+          const d: ToothDim = { w: s.x * 0.85, d: s.z * 0.85, h: s.y * 0.42, rl: s.y * 0.92 };
+          const neckY = t.centre.y + (up ? s.y * 0.08 : -s.y * 0.08);
+          return followArch(
+            <group position={[t.centre.x, neckY, t.centre.z]} rotation={[0, 0, up ? Math.PI : 0]}>
+              <InternalHealthyPulp k={+f % 10} up={up} d={d} faint clipPlane={up ? clipPlanes.upPlane : clipPlanes.loPlane} />
+            </group>,
+            up,
+            f
+          );
+        })
+    : null;
   return (
     <>
+      {xrayPulps}
       <primitive
         object={wrap}
         onClick={(e: any) => {
@@ -924,7 +1033,7 @@ function ModelJaw({
         onPointerOver={() => (document.body.style.cursor = "pointer")}
         onPointerOut={() => (document.body.style.cursor = "")}
       />
-      {ov}
+      {ov && sel ? followArch(ov, sel < 30) : ov}
     </>
   );
 }
@@ -943,20 +1052,62 @@ function ModelTooth({
 }) {
   const scene = useJawScene(url);
   const up = f < 30;
-  const { mesh, size, quat } = useMemo(() => {
+  const { mesh, size, quat, neckYRaw } = useMemo(() => {
     let found: any = null;
     scene.traverse((o: any) => {
       if (o.isMesh && fdiOf(o) === f) found = o;
     });
-    if (!found) return { mesh: null, size: new THREE.Vector3(1, 2, 1), quat: new THREE.Quaternion() };
+    if (!found) return { mesh: null, size: new THREE.Vector3(1, 2, 1), quat: new THREE.Quaternion(), neckYRaw: 0 };
     const geo = found.geometry.clone();
-    // v14: real anatomical mesh, no presentation reshape.
+    paintEnamelGradient(geo, f);
     geo.computeBoundingBox();
-    const bb = geo.boundingBox!;
-    const size = bb.getSize(new THREE.Vector3());
+    let bb = geo.boundingBox!;
+    const rawSize = bb.getSize(new THREE.Vector3());
     const ctr = bb.getCenter(new THREE.Vector3());
     geo.translate(-ctr.x, -ctr.y, -ctr.z);
+    // v15 Inspect presentation reshape (jaw model untouched): root-axis
+    // compressed to 0.72 about the neck (no carrot/needle root), crown
+    // widened slightly, incisal edge flattened mildly (anteriors).
+    const k = f % 10;
+    const crownDir = up ? -1 : 1; // toward crown tip along +a
+    const L = rawSize.y;
+    const aTip = L / 2;
+    const aNeck = aTip - L * 0.44;
+    const posA = geo.attributes.position as THREE.BufferAttribute;
+    for (let i = 0; i < posA.count; i++) {
+      let x = posA.getX(i);
+      let y = posA.getY(i);
+      let z = posA.getZ(i);
+      let a = crownDir * y;
+      if (a < aNeck) {
+        a = aNeck + (a - aNeck) * 0.72; // root compress
+      } else {
+        const t = Math.min(1, (a - aNeck) / Math.max(aTip - aNeck, 1e-6));
+        const widen = 1 + 0.06 * t * t; // crown widen slightly
+        x *= widen;
+        z *= 1 + 0.04 * t * t;
+        const flatBand = L * 0.06;
+        if (a > aTip - flatBand) {
+          const flat = k <= 3 ? 0.38 : k <= 5 ? 0.18 : 0.08;
+          a -= (a - (aTip - flatBand)) * flat; // mild incisal flatten
+        }
+      }
+      posA.setXYZ(i, x, crownDir * a, z);
+    }
+    posA.needsUpdate = true;
+    geo.computeVertexNormals();
+    geo.computeBoundingBox();
+    bb = geo.boundingBox!;
+    const size = bb.getSize(new THREE.Vector3());
+    const ctr2 = bb.getCenter(new THREE.Vector3());
+    geo.translate(-ctr2.x, -ctr2.y, -ctr2.z);
+    // neck offset from new centre, in jaw-pose y
+    const neckYRaw = crownDir * aNeck - ctr2.y;
     const mat = found.material.clone();
+    mat.vertexColors = true;
+    mat.roughness = f % 10 === 3 ? 0.2 : 0.28;
+    if ("clearcoat" in mat) mat.clearcoat = 0.45;
+    if ("envMapIntensity" in mat) mat.envMapIntensity = 0.9;
     const mesh = new THREE.Mesh(geo, mat);
     mesh.castShadow = true;
     mesh.receiveShadow = true;
@@ -978,36 +1129,40 @@ function ModelTooth({
       .sub(tipC.multiplyScalar(1 / Math.max(tipN, 1))).normalize();
     const quat = new THREE.Quaternion().setFromUnitVectors(
       axis, new THREE.Vector3(0, up ? 1 : -1, 0));
-    return { mesh, size, quat };
+    return { mesh, size, quat, neckYRaw };
   }, [scene, f]);
 
   useEffect(() => {
     if (!mesh) return;
     const m: any = mesh.material;
     const fx: Fx = issue ? MOD[issue] ?? {} : {};
-    const op = xray ? Math.min(fx.opacity ?? 1, 0.36) : fx.opacity ?? 1;
+    const op = xray ? Math.min(fx.opacity ?? 1, 0.42) : fx.opacity ?? 1;
     m.transparent = op < 1;
     m.opacity = op;
     m.depthWrite = op >= 0.99;
     if (m.color) {
       if (issue === "disc") m.color.set("#D8C49A");
       else if (issue === "trauma") m.color.set("#B9AFA4");
-      else if (xray) m.color.set("#D7DEE2");
+      else if (xray) m.color.set("#EAF4FF");
       else m.color.set("#FFFFFF");
     }
+    m.emissive?.set(xray ? "#8FB4CC" : "#000000");
+    if (m.emissiveIntensity !== undefined) m.emissiveIntensity = xray ? 0.42 : 0;
     m.needsUpdate = true;
   }, [mesh, issue, xray]);
 
   if (!mesh) return null;
   const scale = 6.4 / Math.max(size.y, 1e-6);
   const aspect = 1; // v14 uniform scale, true proportions
+  const crownLen = size.y * scale * 0.52;
+  const rootLen = size.y * scale * 0.48; // already 0.72-compressed
   const d: ToothDim = {
     w: size.x * scale * aspect * 0.85,
     d: size.z * scale * 0.85,
-    h: size.y * scale * 0.52,
-    rl: size.y * scale * 0.44, // canal ends before apex
+    h: crownLen,
+    rl: (rootLen / 0.62) * 0.92, // canal ends just before apex
   };
-  const neckY = (up ? 1 : -1) * size.y * scale * 0.08;
+  const neckY = neckYRaw * scale;
   return (
     // Textbook Inspect orientation: crown UP, root DOWN for all teeth.
     // The mesh + overlays are aligned crown-down for upper teeth (jaw
@@ -1279,7 +1434,7 @@ function Scene({
 
       <ContactShadows
         position={[0, mode === "inspect" ? -3.1 : -3.25, 0]}
-        opacity={0.4}
+        opacity={xray || (mode === "inspect" && inspectStyle === "xray") ? 0 : 0.4}
         scale={17}
         blur={3.0}
         far={8}
@@ -1559,6 +1714,9 @@ export default function JawViewer() {
   const ty = sel ? TYPE[sel % 10] : null;
   const is = issue ? ISS[issue] : null;
   const autoXrayActive = !xray && !!issue && DEEP_ISSUES.has(issue);
+  const radiograph =
+    (mode === "jaw" && (xray || autoXrayActive)) ||
+    (mode === "inspect" && inspectStyle === "xray");
 
   return (
     <div className="grid lg:grid-cols-[1.35fr_1fr] gap-5 items-start">
@@ -1670,15 +1828,17 @@ export default function JawViewer() {
             isFullscreen ? "h-[100dvh] w-full rounded-none" : "h-[340px] sm:h-[460px] lg:h-[560px]"
           }`}
           style={{
-            background:
-              mode === "inspect"
+            background: radiograph
+              ? "radial-gradient(circle at 50% 38%, #16263A 0%, #0B1420 55%, #05090F 100%)"
+              : mode === "inspect"
                 ? "radial-gradient(circle at 50% 35%, #E7F0ED, #FAF8F4 78%)"
                 : "radial-gradient(circle at 50% 28%, #DCEAE6, #FAF8F4 76%)",
           }}
         >
           {/* Floating context badge */}
           <div className="pointer-events-none absolute left-3 top-3 z-10 flex flex-wrap gap-1.5">
-            <span className="rounded-full bg-white/85 backdrop-blur px-3 py-1 text-[11px] font-medium text-ink shadow-sm border border-line">
+            <span className={`rounded-full backdrop-blur px-3 py-1 text-[11px] font-medium shadow-sm border ${radiograph ? "bg-slate-900/80 text-slate-100 border-slate-700" : "bg-white/85 text-ink border-line"}`}>
+              {radiograph ? "X-Ray · " : ""}
               {mode === "inspect" && sel
                 ? `Inspecting Tooth ${sel} · ${TYPE[sel % 10].n}`
                 : sel

@@ -235,7 +235,12 @@ def _posterior(v, z_front):
 
 
 def reshape_gums(parts, bite_y):
-    """v14: shipped GLB restored to original v6 BodyParts3D teeth/gingiva
+    """v15: viewer-only (always-on gum-band clipping incl. jaw-open/X-Ray,
+dark radiograph X-Ray with pulp, enamel gradient/canine shading,
+Inspect root-axis 0.72 + crown widen + incisal flatten, Inside thinner
+enamel/softer dentin/teardrop pulp); GLB asset unchanged from v14,
+footer "Model v15".
+    v14: shipped GLB restored to original v6 BodyParts3D teeth/gingiva
     positions (teeth untouched), gingiva flange trimmed smoothly in xz/y,
     no synthetic envelope; viewer clips roots in jaw view. extras
     modelVersion=v14, footer "Model v14".
