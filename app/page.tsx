@@ -380,7 +380,7 @@ export default function Home() {
         </p>
         <p>
           <a
-            href="https://maps.app.goo.gl/UmmY3MhjpGZFiqTL8"
+            href="https://maps.app.goo.gl/q45AXkT5RnoVq4KL7"
             target="_blank"
             rel="noopener noreferrer"
             className="underline hover:opacity-100"
@@ -1006,7 +1006,7 @@ const CLINIC_HIGHLIGHTS = [
 ];
 
 function VisitAndReviews() {
-  const mapUrl = "https://maps.app.goo.gl/UmmY3MhjpGZFiqTL8";
+  const mapUrl = "https://maps.app.goo.gl/q45AXkT5RnoVq4KL7";
   const mapQuery = "Assam+Gramin+Vikash+Bank+Raha+Nagaon+Assam+782103";
   return (
     <section className="space-y-8">

@@ -10,7 +10,7 @@ export const CLINIC_PHONE = "+91-93876-01866";
 export const CLINIC_EMAIL = "dr.prachikhetan.bds18@gmail.com";
 export const CLINIC_ADDRESS =
   "Raha New Chariali, Near Assam Gramin Vikas Bank, Raha, Nagaon, Assam 782103";
-export const GOOGLE_MAPS_URL = "https://maps.app.goo.gl/UmmY3MhjpGZFiqTL8";
+export const GOOGLE_MAPS_URL = "https://maps.app.goo.gl/q45AXkT5RnoVq4KL7";
 export const DOCTOR_NAME = "Dr. Prachi Khetan";
 
 export const dentistJsonLd = {
