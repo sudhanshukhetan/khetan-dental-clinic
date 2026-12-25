@@ -217,63 +217,120 @@ def _smooth(a, b, x):
     return t * t * (3 - 2 * t)
 
 
-def reshape_gums(parts, bite_y):
-    """v8: slim gingiva, no denture flange / chin blob.
+def _laplacian(v, f, iters=2, lam=0.3):
+    v = v.copy()
+    e = np.vstack([f[:, [0, 1]], f[:, [1, 2]], f[:, [2, 0]]])
+    e = np.vstack([e, e[:, ::-1]])
+    for _ in range(iters):
+        acc = np.zeros_like(v); cnt = np.zeros(len(v))
+        np.add.at(acc, e[:, 0], v[e[:, 1]]); np.add.at(cnt, e[:, 0], 1)
+        v = v + lam * (acc / np.maximum(cnt, 1)[:, None] - v)
+    return v
 
-    Caps are ~4-6mm past the anterior CEJ (upper CEJ ~bite+9.4,
-    lower ~bite-9.4): upper shell soft-clamped above bite+15 (outer
-    flange factor 0.08, palate vault gentler 0.30 so the vault/rugae
-    survive), lower shell below bite-13 (factor 0.10) with tall
-    posterior/side walls trimmed. Roots above/below the caps are
-    hidden in the jaw view by viewer clipping planes (JawViewer
-    ModelJaw, caps bite+16.2 / bite-13.4); Inspect uses the full
-    tooth mesh, so roots stay anatomical there."""
+
+def _posterior(v, z_front):
+    """0 anterior .. 1 at the posterior ends (z_front = anterior-most z)."""
+    t = np.clip(((z_front - 45) - v[:, 2]) / 14, 0, 1)
+    return t * t * (3 - 2 * t)
+
+
+def reshape_gums(parts, bite_y):
+    """v9: slim gingiva band, no double-humped saddle / chin pad.
+
+    The shipped GLB was transformed directly from the v8 model (source
+    archive no longer on disk); this is the equivalent logic for
+    regeneration. Caps relative to the bite plane: upper shell
+    bite+13.6, lower shell bite-10.6 (viewer clipping planes at
+    bite+14.0 / bite-11.0 hide roots above/below). Posterior ends are
+    tapered and collapsed toward the wisdom centroids so no pointed
+    flange nubs remain. shrinkwrap_gums() then pulls the shell onto
+    the ridge volume, removing the double-surface crease/seam."""
     for name, upper in (("gumUpper", True), ("gumLower", False)):
         v, f, c, up = parts[name]
         v = v.copy()
-        cen = v.mean(0)
         if upper:
-            cap = bite_y + 15.0
-            outer = np.maximum(_smooth(14, 24, np.abs(v[:, 0] - cen[0])),
-                               _smooth(10, 20, v[:, 2] - cen[2]))
-            factor = 0.30 - 0.22 * outer
+            cap = bite_y + 13.6
             over = v[:, 1] > cap
-            v[over, 1] = cap + (v[over, 1] - cap) * factor[over]
-            v[over, 0] = cen[0] + (v[over, 0] - cen[0]) * (1 - 0.06 * outer[over])
-            palate = (np.abs(v[:, 0] - cen[0]) < 16) & (v[:, 2] > cen[2] + 2) & (v[:, 1] > cap - 14)
-            v[palate, 1] -= 0.55 * (0.5 + 0.5 * np.sin(v[palate, 2] * 1.55))
+            v[over, 1] = cap + (v[over, 1] - cap) * 0.25
         else:
-            cap = bite_y - 13.0
+            cap = bite_y - 10.6
             over = v[:, 1] < cap
-            v[over, 1] = cap + (v[over, 1] - cap) * 0.10
-            outer = _smooth(22, 32, np.abs(v[:, 0] - cen[0]))
-            hi = v[:, 1] > bite_y + 1.0
-            v[hi, 1] = bite_y + 1.0 + (v[hi, 1] - bite_y - 1.0) * (1 - 0.78 * outer[hi])
-            v[:, 0] = cen[0] + (v[:, 0] - cen[0]) * 0.96
-            floor = (np.abs(v[:, 0] - cen[0]) < 15) & (v[:, 1] < cap + 12)
-            v[floor, 1] += (cap + 12 - v[floor, 1]) * 0.18
+            v[over, 1] = cap + (v[over, 1] - cap) * 0.25
+            hi = v[:, 1] > bite_y + 3.0
+            v[hi, 1] = bite_y + 3.0 + (v[hi, 1] - bite_y - 3.0) * 0.3
         parts[name] = (v, f, c, up)
-        print(name, "reshaped y", round(v[:,1].min(),1), round(v[:,1].max(),1))
+        print(name, "reshaped y", round(v[:, 1].min(), 1), round(v[:, 1].max(), 1))
 
 
 def reshape_ridges(parts, bite_y):
-    """Clamp ridge volumes to the same slim band as the gingiva and
-    narrow them so the alveolar process hugs the necks."""
+    """Clamp ridge volumes to the slim gum band (upper bite+13.2,
+    lower bite-10.2), taper/collapse posterior ends to rounded
+    terminations at the wisdom teeth, pull the lower front back so
+    no chin pad forms, and Laplacian-smooth."""
     for name, upper in (("gumUpperRidge", True), ("gumLowerRidge", False)):
         v, f, c, up = parts[name]
         v = v.copy()
-        cx = v[:, 0].mean()
+        cx = v[:, 0].mean(); z_front = v[:, 2].max()
+        band_c = bite_y + (10.5 if upper else -6.5)
         if upper:
-            cap = bite_y + 14.5
+            cap = bite_y + 13.2
             over = v[:, 1] > cap
-            v[over, 1] = cap + (v[over, 1] - cap) * 0.08
+            v[over, 1] = cap + (v[over, 1] - cap) * 0.22
         else:
-            cap = bite_y - 12.5
+            cap = bite_y - 10.2
             over = v[:, 1] < cap
-            v[over, 1] = cap + (v[over, 1] - cap) * 0.07
-        v[:, 0] = cx + (v[:, 0] - cx) * 0.94
+            v[over, 1] = cap + (v[over, 1] - cap) * 0.22
+            hi = v[:, 1] > bite_y + 2.0
+            v[hi, 1] = bite_y + 2.0 + (v[hi, 1] - bite_y - 2.0) * 0.35
+            front = _smooth(z_front - 17, z_front - 7, v[:, 2])
+            v[:, 2] -= front * 2.2
+        post = _posterior(v, z_front)
+        v[:, 0] = cx + (v[:, 0] - cx) * (1 - 0.55 * post) * 0.97
+        v[:, 1] = v[:, 1] * (1 - 0.45 * post) + band_c * (0.45 * post)
+        v[:, 2] += post * 7.0
+        tx, tz = (25, z_front - 49) if upper else (28, z_front - 44)
+        tgt = np.stack([cx + np.sign(v[:, 0] - cx) * tx,
+                        np.full(len(v), band_c), np.full(len(v), tz)], 1)
+        v = v + (tgt - v) * (post * 0.55)[:, None]
+        v = _laplacian(v, f, iters=2, lam=0.30)
         parts[name] = (v, f, c, up)
-        print(name, "reshaped y", round(v[:,1].min(),1), round(v[:,1].max(),1))
+        print(name, "reshaped y", round(v[:, 1].min(), 1), round(v[:, 1].max(), 1))
+
+
+def shrinkwrap_gums(parts, bite_y):
+    """Pull the BodyParts3D gingiva shell onto the ridge volume
+    (88% toward the nearest ridge vertex; palate/floor interior and
+    the papilla margin keep most of their shape). The shell+ridge
+    double surface was the root cause of the saddle/crease/seam."""
+    for arch, upper in (("Upper", True), ("Lower", False)):
+        sv, sf, sc, _ = parts[f"gum{arch}"]
+        rv = parts[f"gum{arch}Ridge"][0]
+        sv = sv.copy()
+        # nearest ridge vertex, chunked brute force (no scipy needed)
+        idx = np.empty(len(sv), dtype=np.int64)
+        for i in range(0, len(sv), 256):
+            d = ((sv[i:i + 256, None, :] - rv[None]) ** 2).sum(-1)
+            idx[i:i + 256] = d.argmin(1)
+        cen = sv.mean(0)
+        ell = ((sv[:, 0] - cen[0]) / 24) ** 2 + ((sv[:, 2] - cen[2]) / 26) ** 2
+        interior = ell < 0.62
+        pull = np.where(interior, 0.15, 0.88)
+        margin = np.abs(sv[:, 1] - (bite_y + (9.0 if upper else -8.0))) < 2.5
+        pull = np.where(margin, np.minimum(pull, 0.55), pull)
+        sv = sv + (rv[idx] - sv) * pull[:, None]
+        z_front = sv[:, 2].max()
+        post = _posterior(sv, z_front + 7)
+        sv[:, 0] = cen[0] + (sv[:, 0] - cen[0]) * (1 - 0.55 * post)
+        sv[:, 2] += post * 7.0
+        tx, tz = (25, z_front - 49) if upper else (28, z_front - 44)
+        tgt = np.stack([cen[0] + np.sign(sv[:, 0] - cen[0]) * tx,
+                        np.full(len(sv), bite_y + (10.5 if upper else -6.5)),
+                        np.full(len(sv), tz)], 1)
+        sv = sv + (tgt - sv) * (post * 0.55)[:, None]
+        sv = _laplacian(sv, sf, iters=2, lam=0.25)
+        parts[f"gum{arch}"] = (sv, sf, sc, upper)
+        print(f"gum{arch}", "shrinkwrapped, interior kept", int(interior.sum()), "/", len(sv))
+
 
 def main():
     zip_path = sys.argv[1] if len(sys.argv) > 1 else "/tmp/teethv6/isa99.zip"
@@ -334,6 +391,7 @@ def main():
         v, f = ridge_geometry(parts, order, upper)
         parts[name] = (v, f, gum_colors(v), upper)
     reshape_ridges(parts, bite_y0)
+    shrinkwrap_gums(parts, bite_y0)
 
     # Centre: x/z on arch centroid, y=0 at bite plane (midpoint between
     # upper crown tips and lower crown tips at the incisors).

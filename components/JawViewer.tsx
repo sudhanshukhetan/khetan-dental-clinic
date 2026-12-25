@@ -215,7 +215,7 @@ function FxMesh({
       return (
         <group>
           {/* Natural vascularized crimson pulp chamber & root canals (no neon glow) */}
-          <mesh position={[0, d.h * 0.34, 0]} scale={[d.w * 0.17, d.h * 0.15, d.d * 0.16]}>
+          <mesh position={[0, d.h * 0.38, 0]} scale={[d.w * 0.2, d.h * 0.58, d.d * 0.14]}>
             <sphereGeometry args={[1, 20, 16]} />
             <meshStandardMaterial color="#9E3540" roughness={0.45} />
           </mesh>
@@ -607,17 +607,17 @@ function InternalHealthyPulp({ k, up, d }: { k: number; up: boolean; d: ToothDim
     : [[-0.34, 0], [0.34, 0]]; // incisal corners for anterior teeth
   return (
     <group>
-      <mesh position={[0, d.h * 0.3, 0]} scale={[d.w * 0.27, d.h * 0.3, d.d * 0.19]}>
+      <mesh position={[0, d.h * 0.38, 0]} scale={[d.w * 0.2, d.h * 0.58, d.d * 0.14]}>
         <sphereGeometry args={[1, 28, 20]} />
         {mat}
       </mesh>
       {horns.map(([hx, hz], i) => (
         <mesh
           key={`horn${i}`}
-          position={[hx * d.w * 0.62, d.h * 0.52, hz * d.d * 0.62]}
+          position={[hx * d.w * 0.55, d.h * 0.72, hz * d.d * 0.55]}
           rotation={[hz * 0.7, 0, -hx * 0.7]}
         >
-          <capsuleGeometry args={[d.w * 0.035, d.h * 0.16, 4, 10]} />
+          <capsuleGeometry args={[d.w * 0.028, d.h * 0.3, 4, 10]} />
           {mat}
         </mesh>
       ))}
@@ -858,14 +858,14 @@ function ModelJaw({
       arches.lower.visible = archView !== "upper";
       arches.lower.rotation.x = (jawOpenDeg * Math.PI) / 180;
     }
-    // v8 slim-gingiva trim: clip teeth + ridge volumes ~5mm past the
-    // CEJ (model mm: upper y<=16.2, lower y>=-13.4) so roots stay
+    // v9 slim-gingiva trim: clip teeth + ridge volumes at the slimmed
+    // gum caps (model mm: upper y<=14.0, lower y>=-11.0) so roots stay
     // covered by the compressed gingiva without a denture flange.
     // Gingiva shell/palate/floor are geometry-compressed instead and
     // Inspect (separate mesh/material) is never clipped.
     const th = (jawOpenDeg * Math.PI) / 180;
-    const upperPlane = new THREE.Plane(new THREE.Vector3(0, -1, 0), clip.s * 16.2);
-    const rel = new THREE.Vector3(0, -13.4 - clip.pivot.y, -clip.pivot.z);
+    const upperPlane = new THREE.Plane(new THREE.Vector3(0, -1, 0), clip.s * 14.0);
+    const rel = new THREE.Vector3(0, -11.0 - clip.pivot.y, -clip.pivot.z);
     const rot = rel.clone().applyAxisAngle(new THREE.Vector3(1, 0, 0), th);
     const pt = clip.pivot.clone().add(rot);
     pt.z -= clip.ctrZ;
@@ -988,6 +988,33 @@ function ModelTooth({
     });
     if (!found) return { mesh: null, size: new THREE.Vector3(1, 2, 1), quat: new THREE.Quaternion() };
     const geo = found.geometry.clone();
+    // v9 Inspect presentation reshape: source tooth11 is correctly the
+    // upper right central (8.9mm wide, incisal profile 8.2mm vs lateral
+    // 6.6mm), but its 26.4mm length with no neck constriction reads as
+    // a cone/bowling pin in isolation. Widen the crown, pinch the neck
+    // (CEJ at ~38% from the tip) and compress the root length so crown,
+    // neck and root read as distinct anatomical zones.
+    {
+      geo.computeBoundingBox();
+      const bbR = geo.boundingBox!;
+      const szR = bbR.getSize(new THREE.Vector3());
+      const ctR = bbR.getCenter(new THREE.Vector3());
+      const dirR = up ? 1 : -1;
+      const tipY = up ? bbR.min.y : bbR.max.y;
+      const cejY = tipY + dirR * szR.y * 0.38;
+      const posR = geo.attributes.position;
+      const ant = f % 10 <= 3;
+      for (let i = 0; i < posR.count; i++) {
+        const y = posR.getY(i);
+        const t = ((y - tipY) * dirR) / Math.max(szR.y, 1e-6);
+        const pinch = 1 - 0.2 * Math.exp(-(((t - 0.38) / 0.07) ** 2));
+        const widen = ant && t < 0.38 ? 1 + 0.16 * (1 - t / 0.38) : 1;
+        posR.setX(i, ctR.x + (posR.getX(i) - ctR.x) * pinch * widen);
+        posR.setZ(i, ctR.z + (posR.getZ(i) - ctR.z) * pinch);
+        if (t > 0.38) posR.setY(i, cejY + (y - cejY) * 0.74);
+      }
+      geo.computeVertexNormals();
+    }
     // Flatten the incisal edge of anterior teeth (source crowns taper
     // to a rounded cone tip in isolation): soft-clamp vertices within
     // 0.9mm of the tip toward the edge plane.
@@ -1060,7 +1087,7 @@ function ModelTooth({
   // Per-type mesiodistal aspect correction: source anterior crowns
   // read as narrow cones in isolation (tooth11 8.9mm wide vs 26.4mm
   // long); centrals widest.
-  const aspect = ({ 1: 1.28, 2: 1.18, 3: 1.08 } as Record<number, number>)[f % 10] ?? 1;
+  const aspect = ({ 1: 1.12, 2: 1.08, 3: 1.04 } as Record<number, number>)[f % 10] ?? 1;
   const d: ToothDim = {
     w: size.x * scale * aspect * 0.85,
     d: size.z * scale * 0.85,
