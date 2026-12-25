@@ -55,9 +55,14 @@ const LAYER_INFO: Record<string, { title: string; desc: string }> = {
 /** Builds a smooth 2D Shape rotated/extruded cleanly into a half-cutaway 3D layer. */
 function makeHalfLathe(
   pts: [number, number][],
-  segments = 48
+  segments = 96
 ): THREE.BufferGeometry {
-  const vectors = pts.map(([r, y]) => new THREE.Vector2(Math.max(0.001, r), y));
+  // Catmull-Rom resample so profile corners shade as continuous anatomy
+  const raw = pts.map(([r, y]) => new THREE.Vector2(Math.max(0.001, r), y));
+  const spline = new THREE.SplineCurve(raw);
+  const vectors = spline.getPoints(Math.max(24, pts.length * 8)).map(
+    (v) => new THREE.Vector2(Math.max(0.001, v.x), v.y)
+  );
   // Back half: phi from Math.PI to 2*Math.PI (so the open cutaway faces +Z toward the camera!)
   const geo = new THREE.LatheGeometry(vectors, segments, Math.PI, Math.PI);
   geo.computeVertexNormals();
@@ -78,7 +83,7 @@ function makeCutFace(pts: [number, number][]): THREE.BufferGeometry {
 
 function makeTube(pts: [number, number, number][], radius: number): THREE.BufferGeometry {
   const curve = new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(...p)));
-  return new THREE.TubeGeometry(curve, 28, radius, 10, false);
+  return new THREE.TubeGeometry(curve, 40, radius, 14, false);
 }
 
 export default function AnatomyCutaway({
@@ -463,10 +468,15 @@ export default function AnatomyCutaway({
       {/* 2. Cementum / Root outer wall + Dentin Core */}
       <group>
       <mesh geometry={dentinGeo} castShadow>
-        <meshStandardMaterial
-          color="#DFC487"
+        <meshPhysicalMaterial
+          color="#E8CE96"
           map={tex?.dentinMap ?? null}
-          roughness={0.62}
+          bumpMap={tex?.boneBump ?? null}
+          bumpScale={0.01}
+          roughness={0.48}
+          clearcoat={0.3}
+          clearcoatRoughness={0.4}
+          envMapIntensity={0.8}
           side={THREE.DoubleSide}
         />
       </mesh>
@@ -474,12 +484,26 @@ export default function AnatomyCutaway({
         <meshStandardMaterial
           color="#FFFFFF"
           map={tex?.dentinCutMap ?? null}
-          roughness={0.52}
+          bumpMap={tex?.boneBump ?? null}
+          bumpScale={0.012}
+          roughness={0.46}
           transparent={ghost}
           opacity={ghost ? 0.3 : 1}
         />
       </mesh>
       </group>
+
+      {/* Cementum: pale bone-like skin over the root surface (cut edge strips) */}
+      {!multiRoot && (
+        <group>
+          {[-1, 1].map((sideSign) => (
+            <mesh key={sideSign} position={[sideSign * crownW * 0.6, -rootLen * 0.42, 0.007]} rotation={[0, 0, sideSign * 0.16]}>
+              <boxGeometry args={[0.035, rootLen * 0.82, 0.012]} />
+              <meshStandardMaterial color="#EFE0BC" map={tex?.dentinMap ?? null} roughness={0.58} />
+            </mesh>
+          ))}
+        </group>
+      )}
 
       {/* 3. Enamel Outer Crown + Glossy Cut Edge */}
       <group position={[0, explode * 0.16, explode * 0.75]}>
@@ -488,16 +512,21 @@ export default function AnatomyCutaway({
           color={issue === "disc" ? "#FFFFFF" : "#FFFDF8"}
           map={issue === "disc" ? tex?.enamelStainMap ?? null : tex?.enamelMap ?? null}
           bumpMap={tex?.enamelBump ?? null}
-          bumpScale={0.012}
-          roughness={0.13}
+          bumpScale={0.006}
+          roughnessMap={tex?.enamelRough ?? null}
+          roughness={0.3}
           clearcoat={1}
-          clearcoatRoughness={0.07}
+          clearcoatRoughness={0.06}
+          clearcoatRoughnessMap={tex?.enamelRough ?? null}
+          envMapIntensity={1.15}
+          specularIntensity={1.1}
           reflectivity={0.95}
           ior={1.62}
-          thickness={0.35}
-          attenuationColor="#F3E3BC"
-          attenuationDistance={1.4}
-          sheen={0.25}
+          transmission={ghost ? 0 : 0.16}
+          thickness={0.5}
+          attenuationColor="#F0DCB2"
+          attenuationDistance={0.9}
+          sheen={0.1}
           sheenColor="#FFF6E0"
           transparent={ghost}
           opacity={ghost ? 0.3 : 1}
@@ -518,25 +547,35 @@ export default function AnatomyCutaway({
       {/* 4. Pulp Cavity (Natural Deep Crimson Interior) */}
       <group position={[0, explode * 0.05, explode * 0.38]}>
       <mesh geometry={pulpCutGeo} position={[0, 0, 0.011]}>
-        <meshStandardMaterial
-          color={pulpInflamed ? "#B91C1C" : "#7F232E"}
-          roughness={0.55}
+        <meshPhysicalMaterial
+          color={pulpInflamed ? "#B91C1C" : "#8E2A36"}
+          roughness={0.34}
+          clearcoat={0.75}
+          clearcoatRoughness={0.22}
+          envMapIntensity={0.9}
         />
       </mesh>
+      {/* Pulp horns pointing into each cusp */}
+      {(isMolar ? [-0.42, 0.42] : isPremolar ? [-0.3, 0.3] : [0]).map((hx, i) => (
+        <mesh key={`ph${i}`} position={[hx * crownW, topH * 0.56, 0.012]} scale={[0.05, topH * 0.13, 0.03]}>
+          <sphereGeometry args={[1, 14, 10]} />
+          <meshPhysicalMaterial color={pulpInflamed ? "#B91C1C" : "#8E2A36"} roughness={0.34} clearcoat={0.75} />
+        </mesh>
+      ))}
 
       {/* 5. Arteries (Red), Veins (Blue) & Nerves (Yellow) */}
       <mesh geometry={vessels.arteryMain}>
-        <meshStandardMaterial color="#B91C1C" roughness={0.42} />
+        <meshPhysicalMaterial color="#B91C1C" roughness={0.3} clearcoat={0.8} clearcoatRoughness={0.2} />
       </mesh>
       <mesh geometry={vessels.veinMain}>
-        <meshStandardMaterial color="#1D4ED8" roughness={0.42} />
+        <meshPhysicalMaterial color="#1D4ED8" roughness={0.3} clearcoat={0.8} clearcoatRoughness={0.2} />
       </mesh>
       <mesh geometry={vessels.nerveMain}>
-        <meshStandardMaterial color="#CA8A04" roughness={0.42} />
+        <meshPhysicalMaterial color="#CA8A04" roughness={0.36} clearcoat={0.6} clearcoatRoughness={0.3} />
       </mesh>
       {vessels.branchRight && (
         <mesh geometry={vessels.branchRight}>
-          <meshStandardMaterial color="#B91C1C" roughness={0.42} />
+          <meshPhysicalMaterial color="#B91C1C" roughness={0.3} clearcoat={0.8} clearcoatRoughness={0.2} />
         </mesh>
       )}
       </group>

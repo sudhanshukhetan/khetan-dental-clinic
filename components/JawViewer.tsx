@@ -86,7 +86,10 @@ const LAYOUT: Record<number, { x: number; z: number; ry: number }> = (() => {
 })();
 
 // Slight natural bite gap so crowns meet cleanly with subtle overjet feel
-const gumY = (f: number) => (f < 30 ? 1 : -1) * (TOOTH_DIM[f % 10].h + 0.16);
+// Curve of Spee feel: posterior teeth sit fractionally higher in the arch
+// plane than anteriors; applied to both teeth and gum so they stay seated.
+const gumY = (f: number) =>
+  (f < 30 ? 1 : -1) * (TOOTH_DIM[f % 10].h + 0.16 + Math.max(0, (f % 10) - 3) * 0.014);
 
 const toothWorldPos = (f: number): THREE.Vector3 => {
   const sc = f < 30 ? 1 : LOWER;
@@ -266,8 +269,19 @@ function FxMesh({
           </mesh>
           <mesh position={[0, 0, -0.13]}>
             <torusGeometry args={[Math.max(d.w, d.d) * 0.44, 0.058, 12, 36]} />
-            <meshStandardMaterial color="#BFA76A" roughness={0.92} />
+            <meshStandardMaterial color="#BFA76A" roughness={0.98} />
           </mesh>
+          {/* Irregular matte calculus lumps + plaque film at the gumline */}
+          {Array.from({ length: 14 }, (_, i) => {
+            const a = (i / 14) * Math.PI * 2;
+            const r = Math.max(d.w, d.d) * 0.47;
+            return (
+              <mesh key={i} position={[Math.cos(a) * r, Math.sin(a) * r, -0.1 - (i % 3) * 0.035]} scale={[1, 1, 0.7]}>
+                <sphereGeometry args={[0.035 + (i % 4) * 0.012, 10, 8]} />
+                <meshStandardMaterial color={i % 2 ? "#C9B078" : "#A98F52"} roughness={1} />
+              </mesh>
+            );
+          })}
         </group>
       );
 
@@ -360,10 +374,10 @@ function AnatomicalTooth({
   const [hovered, setHovered] = useState(false);
   const variation = useMemo(() => toothVariation(f), [f]);
   const crownGeo = useMemo(
-    () => getCrownGeometry(k, !!fx.worn, !!fx.abraded),
-    [k, fx.worn, fx.abraded]
+    () => getCrownGeometry(k, !!fx.worn, !!fx.abraded, isolated),
+    [k, fx.worn, fx.abraded, isolated]
   );
-  const rootGeos = useMemo(() => getRootGeometries(k, up, d.rl), [k, up, d.rl]);
+  const rootGeos = useMemo(() => getRootGeometries(k, up, d.rl, isolated), [k, up, d.rl, isolated]);
 
   const effectiveOpacity = xrayEnamel
     ? Math.min(fx.opacity ?? 1, 0.34)
@@ -426,23 +440,27 @@ function AnatomicalTooth({
           vertexColors={!fx.stain && !fx.dead}
           map={enamelMap ?? null}
           bumpMap={tex?.enamelBump ?? null}
-          bumpScale={0.012}
-          roughness={fx.stain ? 0.42 : 0.14}
-          metalness={0.01}
+          bumpScale={isolated ? 0.006 : 0.012}
+          roughnessMap={fx.stain ? null : tex?.enamelRough ?? null}
+          roughness={fx.stain ? 0.42 : 0.32}
+          metalness={0}
           ior={1.62}
+          envMapIntensity={isolated ? 1.15 : 0.95}
+          specularIntensity={1.1}
           clearcoat={fx.stain ? 0.45 : 1.0}
-          clearcoatRoughness={0.09}
-          sheen={0.3}
+          clearcoatRoughness={0.06}
+          clearcoatRoughnessMap={tex?.enamelRough ?? null}
+          sheen={0.12}
           sheenColor="#FFF6E0"
           reflectivity={0.95}
           // Enamel translucency: real transmission only for the single inspected
           // tooth (a transmission pass over 32 crowns would tank mobile fps);
           // thickness/attenuation still shape the inspected tooth's depth.
-          transmission={isolated && !isTranslucent ? 0.14 : 0}
-          thickness={0.45}
-          attenuationColor="#F3E3BC"
-          attenuationDistance={1.1}
-          iridescence={0.12}
+          transmission={isolated && !isTranslucent ? 0.24 : 0}
+          thickness={isolated ? 0.65 : 0.45}
+          attenuationColor="#F0DCB2"
+          attenuationDistance={0.85}
+          iridescence={0.05}
           iridescenceIOR={1.3}
           transparent={isTranslucent}
           opacity={effectiveOpacity}
@@ -471,10 +489,16 @@ function AnatomicalTooth({
           }
           {...hoverHandlers}
         >
-          <meshStandardMaterial
-            color="#EAD9B3"
+          <meshPhysicalMaterial
+            color="#FFFFFF"
+            vertexColors
             map={tex?.dentinMap ?? null}
-            roughness={0.68}
+            bumpMap={tex?.enamelBump ?? null}
+            bumpScale={0.008}
+            roughness={0.52}
+            clearcoat={0.35}
+            clearcoatRoughness={0.35}
+            envMapIntensity={0.8}
             transparent={effectiveOpacity < 0.99}
             opacity={
               issue === "pulp" || xrayEnamel
@@ -531,12 +555,19 @@ function InternalHealthyPulp({ k, up, d }: { k: number; up: boolean; d: ToothDim
   return (
     <group>
       <mesh position={[0, d.h * 0.36, 0]} scale={[d.w * 0.3, d.h * 0.25, d.d * 0.28]}>
-        <sphereGeometry args={[1, 18, 14]} />
-        <meshStandardMaterial color="#E68A96" emissive="#C45C6C" emissiveIntensity={0.35} roughness={0.4} />
+        <sphereGeometry args={[1, 28, 20]} />
+        <meshPhysicalMaterial color="#C4505F" emissive="#7E2432" emissiveIntensity={0.28} roughness={0.32} clearcoat={0.7} clearcoatRoughness={0.25} />
       </mesh>
+      {/* Pulp horns reaching toward each cusp tip */}
+      {(k >= 6 ? [[-0.42, -0.42], [0.42, -0.42], [-0.42, 0.42], [0.42, 0.42]] : k >= 4 ? [[0, -0.5], [0, 0.5]] : [[0, 0]]).map(([hx, hz], i) => (
+        <mesh key={`horn${i}`} position={[hx * d.w * 0.55, d.h * 0.58, hz * d.d * 0.55]} scale={[0.055, d.h * 0.16, 0.055]}>
+          <sphereGeometry args={[1, 14, 10]} />
+          <meshPhysicalMaterial color="#C4505F" emissive="#7E2432" emissiveIntensity={0.28} roughness={0.32} clearcoat={0.7} />
+        </mesh>
+      ))}
       {canals.map((g, i) => (
         <mesh key={i} geometry={g}>
-          <meshStandardMaterial color="#E68A96" emissive="#C45C6C" emissiveIntensity={0.35} roughness={0.4} />
+          <meshPhysicalMaterial color="#C4505F" emissive="#7E2432" emissiveIntensity={0.28} roughness={0.32} clearcoat={0.7} clearcoatRoughness={0.25} />
         </mesh>
       ))}
     </group>
@@ -628,8 +659,9 @@ function SculptedGum({
           roughness={0.34}
           clearcoat={0.9}
           clearcoatRoughness={0.2}
-          sheen={0.35}
+          sheen={0.2}
           sheenColor="#F6B8BE"
+          envMapIntensity={0.85}
           transparent={xray}
           opacity={xray ? 0.28 : 1}
           depthWrite={!xray}
@@ -846,7 +878,7 @@ function Scene({
   return (
     <>
       {/* Realistic studio dental softbox lighting (procedural, works offline) */}
-      <Environment resolution={256} frames={1}>
+      <Environment resolution={mode === "inspect" ? 512 : 256} frames={1}>
         <Lightformer
           form="rect"
           intensity={2.4}
@@ -886,9 +918,20 @@ function Scene({
         position={[5, 9, 10]}
         intensity={1.55}
         castShadow
-        shadow-mapSize={[1024, 1024]}
+        shadow-mapSize={mode === "inspect" ? [2048, 2048] : [1024, 1024]}
+        shadow-bias={-0.0002}
+        shadow-normalBias={0.02}
+        shadow-radius={4}
       />
       <directionalLight position={[-7, 2, -6]} intensity={0.55} color="#EEF3FF" />
+      {mode === "inspect" && (
+        <>
+          {/* Studio key/fill/rim for the hero inspected tooth */}
+          <spotLight position={[4, 6, 8]} angle={0.5} penumbra={1} intensity={55} color="#FFFFFF" />
+          <pointLight position={[-6, 1, 5]} intensity={14} color="#EAF2FF" />
+          <pointLight position={[0, 3, -7]} intensity={20} color="#FFE9D2" />
+        </>
+      )}
 
       <group position={[0, 0, 0]}>
         {mode === "inspect" && sel ? (
@@ -1369,12 +1412,12 @@ export default function JawViewer() {
             <Canvas
               shadows
               camera={{ position: [0, 2.2, 13.8], fov: 38 }}
-              dpr={[1, 1.75]}
+              dpr={mode === "inspect" ? [1, 2] : [1, 1.75]}
               gl={{
                 antialias: true,
                 powerPreference: "high-performance",
                 toneMapping: THREE.ACESFilmicToneMapping,
-                toneMappingExposure: 1.04,
+                toneMappingExposure: 1.08,
               }}
               aria-label="Interactive realistic 3D model of human teeth and jaw"
             >

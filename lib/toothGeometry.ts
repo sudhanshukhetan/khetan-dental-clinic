@@ -101,14 +101,16 @@ function superellipse(c: number, s: number, rx: number, rz: number, p: number) {
  * Origin: cementoenamel junction (CEJ / gumline) at y = 0, crown grows toward +y.
  * +z is labial/buccal (outward cheek/lip side), -z is lingual/palatal (tongue side).
  */
-function buildCrownGeometry(k: number, worn = false, abraded = false): THREE.BufferGeometry {
+function buildCrownGeometry(k: number, worn = false, abraded = false, hero = false): THREE.BufferGeometry {
   const d = TOOTH_DIM[k];
   const rx0 = d.w * 0.5;
   const rz0 = d.d * 0.5;
   const height = worn ? d.h * 0.78 : d.h;
 
-  const segU = k >= 6 ? 72 : 56; // high-res radial segments for silky specular reflections
-  const segV = k >= 6 ? 32 : 28; // high-res vertical rings
+  // Hero (inspected) tooth gets ~2x tessellation so speculars roll smoothly
+  // with zero visible faceting; arch teeth stay perf-safe.
+  const segU = hero ? (k >= 6 ? 144 : 120) : k >= 6 ? 72 : 56;
+  const segV = hero ? (k >= 6 ? 64 : 56) : k >= 6 ? 32 : 28;
 
   const positions: number[] = [];
   const colors: number[] = [];
@@ -175,10 +177,9 @@ function buildCrownGeometry(k: number, worn = false, abraded = false): THREE.Buf
             Math.exp(-Math.pow(c / 0.3, 2)) +
             Math.exp(-Math.pow((c - 0.55) / 0.3, 2));
           y += 0.02 * mamelon * smoothstep(0.82, 1, v);
-          grooveFactor = Math.max(
-            grooveFactor,
-            0.35 * Math.exp(-Math.pow((Math.abs(c) - 0.28) / 0.09, 2)) * smoothstep(0.3, 0.9, v) * Math.max(0, s)
-          );
+          const devGroove = Math.exp(-Math.pow((Math.abs(c) - 0.28) / 0.09, 2)) * smoothstep(0.3, 0.9, v) * Math.max(0, s);
+          z -= devGroove * 0.012; // actual shallow labial developmental depressions
+          grooveFactor = Math.max(grooveFactor, 0.35 * devGroove);
         }
         // Slight CEJ cervical line scallop
         y -= 0.045 * Math.abs(s) * (1 - smoothstep(0, 0.25, v));
@@ -236,7 +237,9 @@ function buildCrownGeometry(k: number, worn = false, abraded = false): THREE.Buf
         const marginalRidges = 0.045 * Math.exp(-Math.pow((Math.abs(nx) - 0.78) / 0.2, 2));
         const rim = 0.055 * Math.pow(Math.min(1, Math.hypot(nx, nz * 0.9)), 2.2);
 
-        y += env * (worn ? groove * 0.35 + rim * 0.2 : buccalCusp + lingualCusp + groove + centralPit + marginalRidges + rim);
+        // Triangular ridges running from each cusp tip down to the central groove
+        const triRidge = 0.05 * Math.exp(-Math.pow(nx / 0.16, 2)) * Math.abs(nz) * (1 - Math.abs(nz) * 0.55);
+        y += env * (worn ? groove * 0.35 + rim * 0.2 : buccalCusp + lingualCusp + groove + centralPit + marginalRidges + rim + triRidge);
         grooveFactor = env * Math.exp(-Math.pow(nz / 0.28, 2)) * (1 - Math.min(1, nx * nx * 0.7));
         // Subtle inward dome near very top rim
         if (v > 0.9) {
@@ -280,9 +283,14 @@ function buildCrownGeometry(k: number, worn = false, abraded = false): THREE.Buf
         const blGroove = -0.068 * Math.exp(-Math.pow(nx / 0.18, 2));
         const centralPit = -0.09 * Math.exp(-(nx * nx + nz * nz) * 5.0);
 
+        // Oblique ridge (diagonal enamel bridge) + mesial/distal marginal ridges
+        const oblique = 0.045 * Math.exp(-Math.pow((nz + nx * 0.85) / 0.17, 2)) * (1 - Math.min(1, Math.hypot(nx, nz) * 0.75));
+        const marginal = 0.04 * Math.exp(-Math.pow((Math.abs(nx) - 0.82) / 0.16, 2)) * (1 - Math.abs(nz) * 0.5);
+        // Cusp of Carabelli: small accessory cusp on palatal side of upper 1st molar
+        const carabelli = k === 6 ? 0.05 * Math.exp(-(Math.pow(nx + 0.52, 2) * 7 + Math.pow(nz + 0.78, 2) * 7)) : 0;
         const occOffset = worn
           ? (mdGroove + blGroove) * 0.25 + centralPit * 0.35
-          : cusps + mdGroove + blGroove + centralPit;
+          : cusps + mdGroove + blGroove + centralPit + oblique + marginal + carabelli;
         y += env * occOffset;
         // Cross fissures + diagonal buccal/lingual fissure extensions (stained in vertex colour)
         const diagFissure = Math.exp(-Math.pow((nz - 0.55 * Math.abs(nx)) / 0.13, 2)) * Math.max(0, nz);
@@ -367,13 +375,36 @@ function buildCrownGeometry(k: number, worn = false, abraded = false): THREE.Buf
   else if (k === 4 || k === 5) topAvgY -= worn ? 0.015 : 0.08;
   else if (k === 3 && !worn) topAvgY += 0.045;
 
+  const topCenterColor = k >= 4 && !worn ? cGroove : k <= 3 ? cIncisal : cMid;
+  // Concentric inner rings so the occlusal table shades as a continuous
+  // sculpted surface instead of long star-fan triangles meeting at a point.
+  const capRings = hero ? [0.72, 0.46, 0.22] : [0.6, 0.3];
+  let prevRingStart = topStart;
+  for (const f of capRings) {
+    const ringStart = positions.length / 3;
+    const lift = Math.pow(1 - f, 1.6); // ease height toward centre depth
+    for (let iu = 0; iu <= segU; iu++) {
+      const src = (topStart + iu) * 3;
+      const px = topAvgX + (positions[src] - topAvgX) * f;
+      const pz = topAvgZ + (positions[src + 2] - topAvgZ) * f;
+      const py = positions[src + 1] + (topAvgY - positions[src + 1]) * lift;
+      positions.push(px, py, pz);
+      uvs.push(0.5 + (px / (rx0 * 2 || 1)) * 0.5, 0.5 + (pz / (rz0 * 2 || 1)) * 0.5);
+      const cc = new THREE.Color(colors[src], colors[src + 1], colors[src + 2]).lerp(topCenterColor, lift * 0.85);
+      colors.push(cc.r, cc.g, cc.b);
+    }
+    for (let iu = 0; iu < segU; iu++) {
+      indices.push(prevRingStart + iu, ringStart + iu, prevRingStart + iu + 1);
+      indices.push(prevRingStart + iu + 1, ringStart + iu, ringStart + iu + 1);
+    }
+    prevRingStart = ringStart;
+  }
   const topCenterIdx = positions.length / 3;
   positions.push(topAvgX, topAvgY, topAvgZ);
-  uvs.push(0.5, 1);
-  const topCenterColor = k >= 4 && !worn ? cGroove : k <= 3 ? cIncisal : cMid;
+  uvs.push(0.5, 0.5);
   colors.push(topCenterColor.r, topCenterColor.g, topCenterColor.b);
   for (let iu = 0; iu < segU; iu++) {
-    indices.push(topStart + iu, topCenterIdx, topStart + iu + 1);
+    indices.push(prevRingStart + iu, topCenterIdx, prevRingStart + iu + 1);
   }
 
   // Close bottom CEJ cap (meets roots cleanly)
@@ -395,12 +426,16 @@ function buildCrownGeometry(k: number, worn = false, abraded = false): THREE.Buf
 }
 
 /** Smoothly curved tapered anatomical root geometry (origin at CEJ y=0, extends to y=-len). */
-function buildRootGeometry(spec: RootSpec): THREE.BufferGeometry {
-  const segU = 22;
-  const segV = 16;
+function buildRootGeometry(spec: RootSpec, hero = false): THREE.BufferGeometry {
+  const segU = hero ? 44 : 22;
+  const segV = hero ? 36 : 16;
   const positions: number[] = [];
+  const colors: number[] = [];
   const uvs: number[] = [];
   const indices: number[] = [];
+  const cCerv = new THREE.Color("#F0DFB8"); // pale cementum at neck
+  const cApex = new THREE.Color("#C9A86F"); // warmer, more saturated toward apex
+  const rc = new THREE.Color();
 
   for (let iv = 0; iv <= segV; iv++) {
     const t = iv / segV; // 0 = CEJ, 1 = root apex
@@ -419,11 +454,14 @@ function buildRootGeometry(spec: RootSpec): THREE.BufferGeometry {
       const u = iu / segU;
       const th = u * Math.PI * 2;
       // Longitudinal root fluting (proximal concavities) fading toward the apex
-      const flute = 1 - 0.07 * Math.pow(Math.abs(Math.cos(th)), 3) * (1 - t);
+      const flute = 1 - 0.1 * Math.pow(Math.abs(Math.cos(th)), 3) * (1 - t * 0.8);
       const x = cx + Math.cos(th) * r * sx * flute;
       const z = cz + Math.sin(th) * r * sz * flute;
       positions.push(x, y, z);
       uvs.push(u, t);
+      rc.copy(cCerv).lerp(cApex, Math.pow(t, 0.8));
+      const fluteShade = 1 - 0.1 * Math.pow(Math.abs(Math.cos(th)), 3) * (1 - t);
+      colors.push(rc.r * fluteShade, rc.g * fluteShade, rc.b * fluteShade);
     }
   }
 
@@ -442,6 +480,7 @@ function buildRootGeometry(spec: RootSpec): THREE.BufferGeometry {
   // Round off apex cap
   const apexIdx = positions.length / 3;
   positions.push(spec.x + spec.bendX, -spec.len - 0.018, spec.z + spec.bendZ);
+  colors.push(cApex.r, cApex.g, cApex.b);
   uvs.push(0.5, 1);
   const lastRing = segV * ring;
   for (let iu = 0; iu < segU; iu++) {
@@ -450,6 +489,7 @@ function buildRootGeometry(spec: RootSpec): THREE.BufferGeometry {
 
   const geo = new THREE.BufferGeometry();
   geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
   geo.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
   geo.setIndex(indices);
   geo.computeVertexNormals();
@@ -458,22 +498,22 @@ function buildRootGeometry(spec: RootSpec): THREE.BufferGeometry {
 
 /* ---------- geometry caches ---------- */
 const crownCache = new Map<string, THREE.BufferGeometry>();
-export function getCrownGeometry(k: number, worn = false, abraded = false): THREE.BufferGeometry {
-  const key = `${k}_${worn ? 1 : 0}_${abraded ? 1 : 0}`;
+export function getCrownGeometry(k: number, worn = false, abraded = false, hero = false): THREE.BufferGeometry {
+  const key = `${k}_${worn ? 1 : 0}_${abraded ? 1 : 0}_${hero ? 1 : 0}`;
   let geo = crownCache.get(key);
   if (!geo) {
-    geo = buildCrownGeometry(k, worn, abraded);
+    geo = buildCrownGeometry(k, worn, abraded, hero);
     crownCache.set(key, geo);
   }
   return geo;
 }
 
 const rootCache = new Map<string, THREE.BufferGeometry[]>();
-export function getRootGeometries(k: number, up: boolean, rl: number): THREE.BufferGeometry[] {
-  const key = `${k}_${up ? 1 : 0}_${rl.toFixed(2)}`;
+export function getRootGeometries(k: number, up: boolean, rl: number, hero = false): THREE.BufferGeometry[] {
+  const key = `${k}_${up ? 1 : 0}_${rl.toFixed(2)}_${hero ? 1 : 0}`;
   let list = rootCache.get(key);
   if (!list) {
-    list = getRootSpecs(k, up, rl).map(buildRootGeometry);
+    list = getRootSpecs(k, up, rl).map((sp) => buildRootGeometry(sp, hero));
     rootCache.set(key, list);
   }
   return list;
@@ -482,12 +522,43 @@ export function getRootGeometries(k: number, up: boolean, rl: number): THREE.Buf
 /** Smooth glowing pulp canal curve extending from crown chamber down one root. */
 export function buildPulpCanalGeometry(spec: RootSpec, crownH: number): THREE.BufferGeometry {
   const pts = [
-    new THREE.Vector3(spec.x * 0.28, crownH * 0.28, spec.z * 0.28),
+    new THREE.Vector3(spec.x * 0.28, crownH * 0.3, spec.z * 0.28),
     new THREE.Vector3(spec.x * 0.65, -0.04, spec.z * 0.65),
     new THREE.Vector3(spec.x + spec.bendX * 0.25, -spec.len * 0.45, spec.z + spec.bendZ * 0.25),
-    new THREE.Vector3(spec.x + spec.bendX * 0.85, -spec.len * 0.88, spec.z + spec.bendZ * 0.85),
+    new THREE.Vector3(spec.x + spec.bendX * 0.8, -spec.len * 0.82, spec.z + spec.bendZ * 0.8),
+    new THREE.Vector3(spec.x + spec.bendX, -spec.len * 0.985, spec.z + spec.bendZ),
   ];
-  return new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 20, 0.045, 10, false);
+  const curve = new THREE.CatmullRomCurve3(pts);
+  // Tapered canal: wide at chamber orifice, hair-thin at apical foramen
+  const tubular = 36, radial = 14;
+  const frames = curve.computeFrenetFrames(tubular, false);
+  const positions: number[] = []; const indices: number[] = [];
+  const P = new THREE.Vector3();
+  for (let i = 0; i <= tubular; i++) {
+    const t = i / tubular;
+    curve.getPointAt(t, P);
+    const r = 0.052 * Math.pow(1 - t, 0.65) + 0.008;
+    const N = frames.normals[Math.min(i, tubular)], Bv = frames.binormals[Math.min(i, tubular)];
+    for (let j = 0; j <= radial; j++) {
+      const a = (j / radial) * Math.PI * 2;
+      const sin = Math.sin(a), cos = Math.cos(a);
+      positions.push(
+        P.x + r * (cos * N.x + sin * Bv.x),
+        P.y + r * (cos * N.y + sin * Bv.y),
+        P.z + r * (cos * N.z + sin * Bv.z)
+      );
+    }
+  }
+  const ring = radial + 1;
+  for (let i = 0; i < tubular; i++) for (let j = 0; j < radial; j++) {
+    const a = i * ring + j, b = a + 1, c = a + ring, d = c + 1;
+    indices.push(a, b, c, b, d, c);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
 }
 
 /**
@@ -500,8 +571,8 @@ export function buildPalateGeometry(
 ): THREE.BufferGeometry {
   // Arch points run from right posterior (18/48) -> anterior (11/21) -> left posterior (28/38)
   const curve = new THREE.CatmullRomCurve3(archPoints);
-  const segU = 48;
-  const segV = 12; // from outer dental arch inward toward midline palate/floor
+  const segU = 72;
+  const segV = 18; // from outer dental arch inward toward midline palate/floor
   const positions: number[] = [];
   const uvs: number[] = [];
   const indices: number[] = [];
@@ -527,7 +598,10 @@ export function buildPalateGeometry(
         up && v > 0.12 && v < 0.62
           ? Math.sin(v * Math.PI * 7) * 0.03 * (1 - Math.abs(u - 0.5) * 1.6)
           : 0;
-      const y = p.y * (1 - v * 0.2) + baseY * (v * 0.2) + dome + dir * 0.18 + rugae;
+      // Midpalatine raphe groove + incisive papilla bump (upper palate)
+      const raphe = up ? -0.035 * Math.exp(-Math.pow((u - 0.5) / 0.035, 2)) * smoothstep(0.25, 0.8, v) : 0;
+      const incisive = up ? 0.07 * Math.exp(-(Math.pow((u - 0.5) / 0.045, 2) + Math.pow((v - 0.18) / 0.09, 2))) : 0;
+      const y = p.y * (1 - v * 0.2) + baseY * (v * 0.2) + dome + dir * 0.18 + rugae + raphe + incisive;
 
       positions.push(x, y, z);
       uvs.push(u, v);
@@ -565,8 +639,8 @@ export function buildSculptedGumGeometry(
   up: boolean
 ): THREE.BufferGeometry {
   const curve = new THREE.CatmullRomCurve3(points);
-  const tubularSegments = 180;
-  const radialSegments = 22;
+  const tubularSegments = 240;
+  const radialSegments = 28;
   const baseRadius = 0.56;
   const geo = new THREE.TubeGeometry(curve, tubularSegments, baseRadius, radialSegments, false);
   const pos = geo.attributes.position as THREE.BufferAttribute;
@@ -586,7 +660,7 @@ export function buildSculptedGumGeometry(
 
     // Interdental papillae: pointed peaks between teeth, scalloped margin over each crown
     const papillaWave = Math.sin(u * Math.PI * 16 + Math.PI / 2);
-    const scallop = Math.sign(papillaWave) * Math.pow(Math.abs(papillaWave), 0.55) * 0.075;
+    const scallop = Math.sign(papillaWave) * Math.pow(Math.abs(papillaWave), 0.42) * 0.09; // sharper papilla peaks
     // Orange-peel stippling micro-relief (deterministic hash noise)
     const stipple =
       Math.sin(u * 620 + Math.atan2(dz, dx) * 9) * Math.sin(u * 430 - dy * 14) * 0.008;
@@ -609,6 +683,7 @@ export function buildSculptedGumGeometry(
 type TextureBundle = {
   enamelMap: THREE.CanvasTexture;
   enamelBump: THREE.CanvasTexture;
+  enamelRough: THREE.CanvasTexture;
   enamelStainMap: THREE.CanvasTexture;
   enamelDeadMap: THREE.CanvasTexture;
   dentinMap: THREE.CanvasTexture;
@@ -634,6 +709,7 @@ function finalize(canvas: HTMLCanvasElement, srgb = true): THREE.CanvasTexture {
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.ClampToEdgeWrapping;
   if (srgb) tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
   tex.needsUpdate = true;
   return tex;
 }
@@ -643,15 +719,16 @@ export function getDentalTextures(): TextureBundle | null {
   if (cachedTextures) return cachedTextures;
 
   // 1. Healthy enamel color map (warmer ivory near CEJ -> pearlescent enamel -> subtle natural occlusal warmth)
-  const [ec, ectx] = makeCanvas(256, 256);
-  const eg = ectx.createLinearGradient(0, 256, 0, 0);
+  const [ec, ectx] = makeCanvas(512, 512);
+  const eg = ectx.createLinearGradient(0, 512, 0, 0);
   eg.addColorStop(0.0, "#E7D7B2"); // natural warmer cervical enamel near gumline
   eg.addColorStop(0.28, "#F2EAD6");
   eg.addColorStop(0.68, "#F8F4EA");
   eg.addColorStop(0.92, "#EEF0EE"); // subtle translucent incisal edge
   eg.addColorStop(1.0, "#EAE8E1");
   ectx.fillStyle = eg;
-  ectx.fillRect(0, 0, 256, 256);
+  ectx.fillRect(0, 0, 512, 512);
+  ectx.scale(2, 2);
   // Translucent bluish-grey incisal/occlusal rim
   const inc = ectx.createLinearGradient(0, 42, 0, 0);
   inc.addColorStop(0, "rgba(214,228,232,0)");
@@ -667,6 +744,20 @@ export function getDentalTextures(): TextureBundle | null {
   for (let y = 0; y < 256; y += 5) {
     ectx.fillStyle = `rgba(205, 188, 160, ${0.03 + (y / 256) * 0.025})`;
     ectx.fillRect(0, y, 256, 1.5);
+  }
+
+  // Faint craze lines + subtle hypocalcified white flecks (natural, not damage)
+  ectx.strokeStyle = "rgba(160,145,120,0.10)";
+  for (let i = 0; i < 26; i++) {
+    const x = (i * 37) % 256; const y = 40 + ((i * 61) % 180);
+    ectx.beginPath(); ectx.moveTo(x, y);
+    ectx.quadraticCurveTo(x + 3 - (i % 5), y + 22, x + 1, y + 44); ectx.stroke();
+  }
+  for (let i = 0; i < 40; i++) {
+    const x = (i * 83) % 256, y = 30 + ((i * 47) % 210), r = 2 + (i % 5);
+    const g2 = ectx.createRadialGradient(x, y, 0, x, y, r);
+    g2.addColorStop(0, "rgba(255,255,252,0.20)"); g2.addColorStop(1, "rgba(255,255,252,0)");
+    ectx.fillStyle = g2; ectx.beginPath(); ectx.arc(x, y, r, 0, Math.PI * 2); ectx.fill();
   }
 
   // 2. Enamel micro-bump map (perikymata striations)
@@ -815,8 +906,21 @@ export function getDentalTextures(): TextureBundle | null {
     bbctx.fill();
   }
 
+  // Enamel roughness variation: polished facets smoother, cervical/groove zones rougher
+  const [erc, erctx] = makeCanvas(256, 256);
+  const erg = erctx.createLinearGradient(0, 256, 0, 0);
+  erg.addColorStop(0, "#5A5A5A"); erg.addColorStop(0.35, "#383838");
+  erg.addColorStop(0.8, "#2E2E2E"); erg.addColorStop(1, "#454545");
+  erctx.fillStyle = erg; erctx.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 500; i++) {
+    const x = (i * 71) % 256, y = (i * 97) % 256;
+    erctx.fillStyle = i % 2 ? "rgba(90,90,90,0.25)" : "rgba(30,30,30,0.25)";
+    erctx.fillRect(x, y, 3, 8);
+  }
+
   cachedTextures = {
     enamelMap: finalize(ec, true),
+    enamelRough: finalize(erc, false),
     enamelBump: finalize(ebc, false),
     enamelStainMap: finalize(sc, true),
     enamelDeadMap: finalize(dc, true),
