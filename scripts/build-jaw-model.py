@@ -146,7 +146,7 @@ def ridge_geometry(parts, order, upper):
         height = abs(apex - tip)
         # centre of the root mass, a little past mid-root toward the apex
         cy = tip + (apex - tip) * (0.63 if upper else 0.56)
-        stations.append((cen, cy, max(size[0], size[2]) + (5.0 if upper else 4.0), height * (0.80 if upper else 0.88)))
+        stations.append((cen, cy, max(size[0], size[2]) + (2.5 if upper else 2.0), height * (0.62 if upper else 0.68)))
     # Catmull-Rom sample the arch centreline
     pts = np.array([[c[0], cy, c[2]] for c, cy, _, _ in stations])
     widths = np.array([w for _, _, w, _ in stations])
@@ -212,39 +212,68 @@ def ridge_geometry(parts, order, upper):
     verts = np.array(verts); faces = np.array(faces)
     return verts, faces
 
-def reshape_gums(parts):
-    """Trim denture-like flange: BodyParts3D gingiva shells extend far
-    past the root apices (vestibule flange / chin blob). Soft-compress
-    shell beyond the apex line and pull it slightly inward; add rugae
-    bands to the anterior palate and raise the lower floor so the
-    trough is shallower. Roots stay covered by the ridge + shell."""
-    upper_apex = max(parts[f"tooth{f}"][0][:, 1].max() for f in TEETH if f < 30)
-    lower_apex = min(parts[f"tooth{f}"][0][:, 1].min() for f in TEETH if f >= 30)
+def _smooth(a, b, x):
+    t = np.clip((x - a) / (b - a), 0, 1)
+    return t * t * (3 - 2 * t)
+
+
+def reshape_gums(parts, bite_y):
+    """v8: slim gingiva, no denture flange / chin blob.
+
+    Caps are ~4-6mm past the anterior CEJ (upper CEJ ~bite+9.4,
+    lower ~bite-9.4): upper shell soft-clamped above bite+15 (outer
+    flange factor 0.08, palate vault gentler 0.30 so the vault/rugae
+    survive), lower shell below bite-13 (factor 0.10) with tall
+    posterior/side walls trimmed. Roots above/below the caps are
+    hidden in the jaw view by viewer clipping planes (JawViewer
+    ModelJaw, caps bite+16.2 / bite-13.4); Inspect uses the full
+    tooth mesh, so roots stay anatomical there."""
     for name, upper in (("gumUpper", True), ("gumLower", False)):
         v, f, c, up = parts[name]
         v = v.copy()
         cen = v.mean(0)
         if upper:
-            cap = upper_apex - 2.0
+            cap = bite_y + 15.0
+            outer = np.maximum(_smooth(14, 24, np.abs(v[:, 0] - cen[0])),
+                               _smooth(10, 20, v[:, 2] - cen[2]))
+            factor = 0.30 - 0.22 * outer
             over = v[:, 1] > cap
-            v[over, 1] = cap + (v[over, 1] - cap) * 0.22
-            v[over, 0] = cen[0] + (v[over, 0] - cen[0]) * 0.94
-            v[over, 2] = cen[2] + (v[over, 2] - cen[2]) * 0.96
-            # palate rugae: transverse bands on anterior palate vault
+            v[over, 1] = cap + (v[over, 1] - cap) * factor[over]
+            v[over, 0] = cen[0] + (v[over, 0] - cen[0]) * (1 - 0.06 * outer[over])
             palate = (np.abs(v[:, 0] - cen[0]) < 16) & (v[:, 2] > cen[2] + 2) & (v[:, 1] > cap - 14)
             v[palate, 1] -= 0.55 * (0.5 + 0.5 * np.sin(v[palate, 2] * 1.55))
         else:
-            cap = lower_apex + 2.0
+            cap = bite_y - 13.0
             over = v[:, 1] < cap
-            v[over, 1] = cap + (v[over, 1] - cap) * 0.22
-            v[over, 0] = cen[0] + (v[over, 0] - cen[0]) * 0.94
-            v[over, 2] = cen[2] + (v[over, 2] - cen[2]) * 0.96
-            # raise mouth floor (inside arch, low) -> shallower trough
+            v[over, 1] = cap + (v[over, 1] - cap) * 0.10
+            outer = _smooth(22, 32, np.abs(v[:, 0] - cen[0]))
+            hi = v[:, 1] > bite_y + 1.0
+            v[hi, 1] = bite_y + 1.0 + (v[hi, 1] - bite_y - 1.0) * (1 - 0.78 * outer[hi])
+            v[:, 0] = cen[0] + (v[:, 0] - cen[0]) * 0.96
             floor = (np.abs(v[:, 0] - cen[0]) < 15) & (v[:, 1] < cap + 12)
             v[floor, 1] += (cap + 12 - v[floor, 1]) * 0.18
         parts[name] = (v, f, c, up)
         print(name, "reshaped y", round(v[:,1].min(),1), round(v[:,1].max(),1))
 
+
+def reshape_ridges(parts, bite_y):
+    """Clamp ridge volumes to the same slim band as the gingiva and
+    narrow them so the alveolar process hugs the necks."""
+    for name, upper in (("gumUpperRidge", True), ("gumLowerRidge", False)):
+        v, f, c, up = parts[name]
+        v = v.copy()
+        cx = v[:, 0].mean()
+        if upper:
+            cap = bite_y + 14.5
+            over = v[:, 1] > cap
+            v[over, 1] = cap + (v[over, 1] - cap) * 0.08
+        else:
+            cap = bite_y - 12.5
+            over = v[:, 1] < cap
+            v[over, 1] = cap + (v[over, 1] - cap) * 0.07
+        v[:, 0] = cx + (v[:, 0] - cx) * 0.94
+        parts[name] = (v, f, c, up)
+        print(name, "reshaped y", round(v[:,1].min(),1), round(v[:,1].max(),1))
 
 def main():
     zip_path = sys.argv[1] if len(sys.argv) > 1 else "/tmp/teethv6/isa99.zip"
@@ -292,7 +321,10 @@ def main():
         parts[f"tooth{fdi}"] = (v, f2.copy(), c2.copy(), upper)
         print(f"wisdom {fdi}: derived from {second}, step {step:.1f}mm width {width:.1f}mm")
 
-    reshape_gums(parts)
+    upper_tip0 = min(parts[f"tooth{f}"][0][:, 1].min() for f in (11, 21))
+    lower_tip0 = max(parts[f"tooth{f}"][0][:, 1].max() for f in (31, 41))
+    bite_y0 = (upper_tip0 + lower_tip0) / 2
+    reshape_gums(parts, bite_y0)
 
     # Alveolar ridges over the roots (see ridge_geometry).
     for name, order, upper in (
@@ -301,6 +333,7 @@ def main():
     ):
         v, f = ridge_geometry(parts, order, upper)
         parts[name] = (v, f, gum_colors(v), upper)
+    reshape_ridges(parts, bite_y0)
 
     # Centre: x/z on arch centroid, y=0 at bite plane (midpoint between
     # upper crown tips and lower crown tips at the incisors).

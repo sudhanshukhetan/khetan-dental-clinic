@@ -596,22 +596,34 @@ function InternalHealthyPulp({ k, up, d }: { k: number; up: boolean; d: ToothDim
     [rootSpecs, d.h]
   );
   useEffect(() => () => canals.forEach((g) => g.dispose()), [canals]);
+  const mat = (
+    <meshPhysicalMaterial color="#A63D47" emissive="#5E1F28" emissiveIntensity={0.16} roughness={0.32} clearcoat={0.7} clearcoatRoughness={0.25} />
+  );
+  // Chamber follows the crown: wide mesiodistally, thin labiolingually,
+  // elongated toward the neck so it merges with the canals (no ball).
+  const horns: [number, number][] =
+    k >= 6 ? [[-0.34, -0.34], [0.34, -0.34], [-0.34, 0.34], [0.34, 0.34]]
+    : k >= 4 ? [[0, -0.4], [0, 0.4]]
+    : [[-0.34, 0], [0.34, 0]]; // incisal corners for anterior teeth
   return (
     <group>
-      <mesh position={[0, d.h * 0.34, 0]} scale={[d.w * 0.17, d.h * 0.15, d.d * 0.16]}>
+      <mesh position={[0, d.h * 0.3, 0]} scale={[d.w * 0.27, d.h * 0.3, d.d * 0.19]}>
         <sphereGeometry args={[1, 28, 20]} />
-        <meshPhysicalMaterial color="#A63D47" emissive="#5E1F28" emissiveIntensity={0.16} roughness={0.32} clearcoat={0.7} clearcoatRoughness={0.25} />
+        {mat}
       </mesh>
-      {/* Pulp horns reaching toward each cusp tip */}
-      {(k >= 6 ? [[-0.42, -0.42], [0.42, -0.42], [-0.42, 0.42], [0.42, 0.42]] : k >= 4 ? [[0, -0.5], [0, 0.5]] : [[0, 0]]).map(([hx, hz], i) => (
-        <mesh key={`horn${i}`} position={[hx * d.w * 0.42, d.h * 0.5, hz * d.d * 0.42]} scale={[d.w * 0.045, d.h * 0.1, d.w * 0.045]}>
-          <sphereGeometry args={[1, 14, 10]} />
-          <meshPhysicalMaterial color="#A63D47" emissive="#5E1F28" emissiveIntensity={0.16} roughness={0.32} clearcoat={0.7} />
+      {horns.map(([hx, hz], i) => (
+        <mesh
+          key={`horn${i}`}
+          position={[hx * d.w * 0.62, d.h * 0.52, hz * d.d * 0.62]}
+          rotation={[hz * 0.7, 0, -hx * 0.7]}
+        >
+          <capsuleGeometry args={[d.w * 0.035, d.h * 0.16, 4, 10]} />
+          {mat}
         </mesh>
       ))}
       {canals.map((g, i) => (
         <mesh key={i} geometry={g}>
-          <meshPhysicalMaterial color="#A63D47" emissive="#5E1F28" emissiveIntensity={0.16} roughness={0.32} clearcoat={0.7} clearcoatRoughness={0.25} />
+          {mat}
         </mesh>
       ))}
     </group>
@@ -797,7 +809,7 @@ function ModelJaw({
   onPick: (f: number) => void;
 }) {
   const scene = useJawScene(url);
-  const { wrap, teeth, gums, arches } = useMemo(() => {
+  const { wrap, teeth, gums, arches, clip } = useMemo(() => {
     const c = scene.clone(true);
     const teeth: Record<number, { meshes: any[]; box: THREE.Box3; centre: THREE.Vector3 }> = {};
     const gums: any[] = [];
@@ -831,7 +843,12 @@ function ModelJaw({
       t.box.getCenter(t.centre);
       if (positionsRef) positionsRef.current[+f] = t.centre.clone();
     });
-    return { wrap, teeth, gums, arches };
+    const clip = {
+      s: wrap.scale.x,
+      ctrZ: ctr.z,
+      pivot: arches.lower ? (arches.lower as any).position.clone() : new THREE.Vector3(0, 6, -53.4),
+    };
+    return { wrap, teeth, gums, arches, clip };
   }, [scene, positionsRef]);
 
   // Arch isolation + jaw-open hinge (lowerArch node sits on the TMJ pivot).
@@ -841,7 +858,33 @@ function ModelJaw({
       arches.lower.visible = archView !== "upper";
       arches.lower.rotation.x = (jawOpenDeg * Math.PI) / 180;
     }
-  }, [arches, archView, jawOpenDeg]);
+    // v8 slim-gingiva trim: clip teeth + ridge volumes ~5mm past the
+    // CEJ (model mm: upper y<=16.2, lower y>=-13.4) so roots stay
+    // covered by the compressed gingiva without a denture flange.
+    // Gingiva shell/palate/floor are geometry-compressed instead and
+    // Inspect (separate mesh/material) is never clipped.
+    const th = (jawOpenDeg * Math.PI) / 180;
+    const upperPlane = new THREE.Plane(new THREE.Vector3(0, -1, 0), clip.s * 16.2);
+    const rel = new THREE.Vector3(0, -13.4 - clip.pivot.y, -clip.pivot.z);
+    const rot = rel.clone().applyAxisAngle(new THREE.Vector3(1, 0, 0), th);
+    const pt = clip.pivot.clone().add(rot);
+    pt.z -= clip.ctrZ;
+    pt.multiplyScalar(clip.s);
+    const nrm = new THREE.Vector3(0, Math.cos(th), Math.sin(th));
+    const lowerPlane = new THREE.Plane(nrm, -nrm.dot(pt));
+    Object.entries(teeth).forEach(([f, t]) =>
+      t.meshes.forEach((m) => {
+        m.material.clippingPlanes = [+f < 30 ? upperPlane : lowerPlane];
+        m.material.clipShadows = true;
+      })
+    );
+    gums.forEach((m) => {
+      if (/Ridge/i.test(m.name)) {
+        m.material.clippingPlanes = [/Upper/.test(m.name) ? upperPlane : lowerPlane];
+        m.material.clipShadows = true;
+      }
+    });
+  }, [arches, archView, jawOpenDeg, teeth, gums, clip]);
 
   useEffect(() => {
     Object.entries(teeth).forEach(([f, t]) =>
@@ -945,6 +988,26 @@ function ModelTooth({
     });
     if (!found) return { mesh: null, size: new THREE.Vector3(1, 2, 1), quat: new THREE.Quaternion() };
     const geo = found.geometry.clone();
+    // Flatten the incisal edge of anterior teeth (source crowns taper
+    // to a rounded cone tip in isolation): soft-clamp vertices within
+    // 0.9mm of the tip toward the edge plane.
+    const kk = f % 10;
+    if (kk <= 2) {
+      geo.computeBoundingBox();
+      const bb0 = geo.boundingBox!;
+      const pos0 = geo.attributes.position;
+      for (let i = 0; i < pos0.count; i++) {
+        const y = pos0.getY(i);
+        if (up) {
+          const edge = bb0.min.y + 0.9;
+          if (y < edge) pos0.setY(i, bb0.min.y + 0.18 + (y - bb0.min.y) * 0.22);
+        } else {
+          const edge = bb0.max.y - 0.9;
+          if (y > edge) pos0.setY(i, bb0.max.y - 0.18 - (bb0.max.y - y) * 0.22);
+        }
+      }
+      geo.computeVertexNormals();
+    }
     geo.computeBoundingBox();
     const bb = geo.boundingBox!;
     const size = bb.getSize(new THREE.Vector3());
@@ -994,8 +1057,12 @@ function ModelTooth({
 
   if (!mesh) return null;
   const scale = 6.4 / Math.max(size.y, 1e-6);
+  // Per-type mesiodistal aspect correction: source anterior crowns
+  // read as narrow cones in isolation (tooth11 8.9mm wide vs 26.4mm
+  // long); centrals widest.
+  const aspect = ({ 1: 1.28, 2: 1.18, 3: 1.08 } as Record<number, number>)[f % 10] ?? 1;
   const d: ToothDim = {
-    w: size.x * scale * 0.85,
+    w: size.x * scale * aspect * 0.85,
     d: size.z * scale * 0.85,
     h: size.y * scale * 0.42,
     rl: size.y * scale * 0.58,
@@ -1003,7 +1070,7 @@ function ModelTooth({
   const neckY = (up ? 1 : -1) * size.y * scale * 0.08;
   return (
     <group quaternion={quat}>
-      <primitive object={mesh} scale={scale} />
+      <primitive object={mesh} scale={[scale * aspect, scale, scale]} />
       <group position={[0, neckY, 0]} rotation={[0, 0, up ? Math.PI : 0]}>
         {issue && issue !== "wear" && (
           <FxMesh k={issue} d={d} toothType={f % 10} up={up} />
@@ -1706,6 +1773,7 @@ export default function JawViewer() {
                 toneMapping: THREE.ACESFilmicToneMapping,
                 toneMappingExposure: 1.0,
               }}
+              onCreated={({ gl }) => { gl.localClippingEnabled = true; }}
               aria-label="Interactive realistic 3D model of human teeth and jaw"
             >
               <Scene
