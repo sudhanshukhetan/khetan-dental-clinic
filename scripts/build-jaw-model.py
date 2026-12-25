@@ -235,16 +235,20 @@ def _posterior(v, z_front):
 
 
 def reshape_gums(parts, bite_y):
-    """v9: slim gingiva band, no double-humped saddle / chin pad.
+    """v10 balance: domed gum envelope, no clipping planes.
 
-    The shipped GLB was transformed directly from the v8 model (source
-    archive no longer on disk); this is the equivalent logic for
-    regeneration. Caps relative to the bite plane: upper shell
-    bite+13.6, lower shell bite-10.6 (viewer clipping planes at
-    bite+14.0 / bite-11.0 hide roots above/below). Posterior ends are
-    tapered and collapsed toward the wisdom centroids so no pointed
-    flange nubs remain. shrinkwrap_gums() then pulls the shell onto
-    the ridge volume, removing the double-surface crease/seam."""
+    The shipped GLB was transformed directly from the v9 model (source
+    archive no longer on disk). v10 compresses tooth roots in the model
+    (smooth factor 0.24 beyond the CEJ; wisdom/second molars seated
+    forward/up) and expands the gingiva/ridge outer surface to a domed
+    envelope ~3.4mm past the nearest apex (IDW over tooth stations,
+    margin preserved, xz tapered toward the arch centreline near the
+    top, silhouette domed across x/z, posterior caps rounded, palate/
+    floor kept past the apices). Gum height ends between v8 and v9 at
+    the front (upper shell top ~bite+25 posterior / ~+19 anterior,
+    lower bottom ~bite-17) with every apex covered and no flat sliced
+    disc. Inspect stretches roots back x1.75 in the viewer. The caps
+    below are the v9 pre-pass this transform starts from."""
     for name, upper in (("gumUpper", True), ("gumLower", False)):
         v, f, c, up = parts[name]
         v = v.copy()

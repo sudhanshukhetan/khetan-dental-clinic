@@ -215,13 +215,13 @@ function FxMesh({
       return (
         <group>
           {/* Natural vascularized crimson pulp chamber & root canals (no neon glow) */}
-          <mesh position={[0, d.h * 0.38, 0]} scale={[d.w * 0.2, d.h * 0.58, d.d * 0.14]}>
+          <mesh position={[0, d.h * 0.5, 0]} scale={[d.w * 0.13, d.h * 0.3, d.d * 0.1]}>
             <sphereGeometry args={[1, 20, 16]} />
-            <meshStandardMaterial color="#9E3540" roughness={0.45} />
+            <meshStandardMaterial color="#8E4A50" roughness={0.55} transparent opacity={0.62} />
           </mesh>
           {pulpGeos.map((g, i) => (
             <mesh key={i} geometry={g}>
-              <meshStandardMaterial color="#9E3540" roughness={0.45} />
+              <meshStandardMaterial color="#8E4A50" roughness={0.55} transparent opacity={0.62} />
             </mesh>
           ))}
         </group>
@@ -597,7 +597,7 @@ function InternalHealthyPulp({ k, up, d }: { k: number; up: boolean; d: ToothDim
   );
   useEffect(() => () => canals.forEach((g) => g.dispose()), [canals]);
   const mat = (
-    <meshPhysicalMaterial color="#A63D47" emissive="#5E1F28" emissiveIntensity={0.16} roughness={0.32} clearcoat={0.7} clearcoatRoughness={0.25} />
+    <meshPhysicalMaterial color="#8E4A50" emissive="#4A242A" emissiveIntensity={0.08} roughness={0.5} transparent opacity={0.58} clearcoat={0.3} clearcoatRoughness={0.4} />
   );
   // Chamber follows the crown: wide mesiodistally, thin labiolingually,
   // elongated toward the neck so it merges with the canals (no ball).
@@ -607,17 +607,17 @@ function InternalHealthyPulp({ k, up, d }: { k: number; up: boolean; d: ToothDim
     : [[-0.34, 0], [0.34, 0]]; // incisal corners for anterior teeth
   return (
     <group>
-      <mesh position={[0, d.h * 0.38, 0]} scale={[d.w * 0.2, d.h * 0.58, d.d * 0.14]}>
+      <mesh position={[0, d.h * 0.5, 0]} scale={[d.w * 0.13, d.h * 0.3, d.d * 0.1]}>
         <sphereGeometry args={[1, 28, 20]} />
         {mat}
       </mesh>
       {horns.map(([hx, hz], i) => (
         <mesh
           key={`horn${i}`}
-          position={[hx * d.w * 0.55, d.h * 0.72, hz * d.d * 0.55]}
+          position={[hx * d.w * 0.42, d.h * 0.68, hz * d.d * 0.42]}
           rotation={[hz * 0.7, 0, -hx * 0.7]}
         >
-          <capsuleGeometry args={[d.w * 0.028, d.h * 0.3, 4, 10]} />
+          <capsuleGeometry args={[d.w * 0.018, d.h * 0.16, 4, 10]} />
           {mat}
         </mesh>
       ))}
@@ -858,33 +858,14 @@ function ModelJaw({
       arches.lower.visible = archView !== "upper";
       arches.lower.rotation.x = (jawOpenDeg * Math.PI) / 180;
     }
-    // v9 slim-gingiva trim: clip teeth + ridge volumes at the slimmed
-    // gum caps (model mm: upper y<=14.0, lower y>=-11.0) so roots stay
-    // covered by the compressed gingiva without a denture flange.
-    // Gingiva shell/palate/floor are geometry-compressed instead and
-    // Inspect (separate mesh/material) is never clipped.
-    const th = (jawOpenDeg * Math.PI) / 180;
-    const upperPlane = new THREE.Plane(new THREE.Vector3(0, -1, 0), clip.s * 14.0);
-    const rel = new THREE.Vector3(0, -11.0 - clip.pivot.y, -clip.pivot.z);
-    const rot = rel.clone().applyAxisAngle(new THREE.Vector3(1, 0, 0), th);
-    const pt = clip.pivot.clone().add(rot);
-    pt.z -= clip.ctrZ;
-    pt.multiplyScalar(clip.s);
-    const nrm = new THREE.Vector3(0, Math.cos(th), Math.sin(th));
-    const lowerPlane = new THREE.Plane(nrm, -nrm.dot(pt));
-    Object.entries(teeth).forEach(([f, t]) =>
-      t.meshes.forEach((m) => {
-        m.material.clippingPlanes = [+f < 30 ? upperPlane : lowerPlane];
-        m.material.clipShadows = true;
-      })
+    // v10: no clipping planes — roots are compressed in the model and
+    // the domed gum envelope covers every apex, so no flat sliced disc
+    // or poking root tips.
+    Object.entries(teeth).forEach(([, t]) =>
+      t.meshes.forEach((m) => { m.material.clippingPlanes = null; })
     );
-    gums.forEach((m) => {
-      if (/Ridge/i.test(m.name)) {
-        m.material.clippingPlanes = [/Upper/.test(m.name) ? upperPlane : lowerPlane];
-        m.material.clipShadows = true;
-      }
-    });
-  }, [arches, archView, jawOpenDeg, teeth, gums, clip]);
+    gums.forEach((m) => { m.material.clippingPlanes = null; });
+  }, [arches, archView, jawOpenDeg, teeth, gums]);
 
   useEffect(() => {
     Object.entries(teeth).forEach(([f, t]) =>
@@ -1007,11 +988,11 @@ function ModelTooth({
       for (let i = 0; i < posR.count; i++) {
         const y = posR.getY(i);
         const t = ((y - tipY) * dirR) / Math.max(szR.y, 1e-6);
-        const pinch = 1 - 0.2 * Math.exp(-(((t - 0.38) / 0.07) ** 2));
-        const widen = ant && t < 0.38 ? 1 + 0.16 * (1 - t / 0.38) : 1;
+        const pinch = 1 - 0.1 * Math.exp(-(((t - 0.38) / 0.13) ** 2));
+        const widen = ant && t < 0.38 ? 1 + 0.1 * (1 - t / 0.38) : 1;
         posR.setX(i, ctR.x + (posR.getX(i) - ctR.x) * pinch * widen);
         posR.setZ(i, ctR.z + (posR.getZ(i) - ctR.z) * pinch);
-        if (t > 0.38) posR.setY(i, cejY + (y - cejY) * 0.74);
+        if (t > 0.38) posR.setY(i, cejY + (y - cejY) * 1.75); // GLB roots compressed for gum coverage; stretch back to ~53% of length
       }
       geo.computeVertexNormals();
     }
@@ -1026,11 +1007,11 @@ function ModelTooth({
       for (let i = 0; i < pos0.count; i++) {
         const y = pos0.getY(i);
         if (up) {
-          const edge = bb0.min.y + 0.9;
-          if (y < edge) pos0.setY(i, bb0.min.y + 0.18 + (y - bb0.min.y) * 0.22);
+          const edge = bb0.min.y + 0.35;
+          if (y < edge) pos0.setY(i, bb0.min.y + 0.07 + (y - bb0.min.y) * 0.6);
         } else {
-          const edge = bb0.max.y - 0.9;
-          if (y > edge) pos0.setY(i, bb0.max.y - 0.18 - (bb0.max.y - y) * 0.22);
+          const edge = bb0.max.y - 0.35;
+          if (y > edge) pos0.setY(i, bb0.max.y - 0.07 - (bb0.max.y - y) * 0.6);
         }
       }
       geo.computeVertexNormals();
@@ -1091,8 +1072,8 @@ function ModelTooth({
   const d: ToothDim = {
     w: size.x * scale * aspect * 0.85,
     d: size.z * scale * 0.85,
-    h: size.y * scale * 0.42,
-    rl: size.y * scale * 0.58,
+    h: size.y * scale * 0.47,
+    rl: size.y * scale * 0.53,
   };
   const neckY = (up ? 1 : -1) * size.y * scale * 0.08;
   return (
