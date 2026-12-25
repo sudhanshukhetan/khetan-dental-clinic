@@ -241,7 +241,8 @@ def reshape_gums(parts, bite_y):
     posterior ends rounded forward/inward) so every tooth vertex beyond
     the gum margin lies inside the gum superellipse envelope (worst 0.862)
     with molars inside rounded ends. Shipped GLB transformed directly;
-    asset extras modelVersion=v11, teeth page footer stamps "Model v11".
+    asset extras modelVersion=v11, teeth page footer stamps "Model v12"
+    (v12 = Inspect crown-up/root-down presentation only, model unchanged).
     v10 balance: domed gum envelope, no clipping planes.
 
     The shipped GLB was transformed directly from the v9 model (source

@@ -424,18 +424,19 @@ export default function AnatomyCutaway({
   const gumInflamed = issue === "gum";
 
   const ghost = issue === "missing";
-  // Fill ~68% of frame height; upper teeth crown-down/root-up as in jaw.
+  // Fill ~68% of frame height. Textbook Inspect orientation for every
+  // tooth: crown UP, root DOWN (labels/anchors are built crown-up).
   const totalH = topH + rootLen + 0.55;
   const isoScale = 6.5 / totalH;
   const centreY = (topH - (rootLen + 0.55)) / 2;
   return (
     <group
       scale={isoScale}
-      position={[0, (up ? centreY : -centreY) * isoScale, 0]}
+      position={[0, -centreY * isoScale, 0]}
       rotation={[
         issue === "impact" ? 0.42 : 0,
         issue === "crowd" ? 0.55 : 0,
-        (up ? Math.PI : 0) + (issue === "crowd" ? 0.12 : 0),
+        issue === "crowd" ? 0.12 : 0,
       ]}
     >
       {/* 1. Alveolar Bone Socket (Optional) */}

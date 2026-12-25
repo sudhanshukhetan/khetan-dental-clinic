@@ -563,17 +563,13 @@ function AnatomicalTooth({
 
   if (isolated) {
     // Fill ~70% of frame height (view height at reset distance 13.8,
-    // fov 38, is ~9.5 units) and keep anatomical orientation: upper
-    // teeth crown-down/root-up as in the jaw, lower teeth crown-up.
+    // fov 38, is ~9.5 units). Textbook Inspect orientation for every
+    // tooth: crown UP, root DOWN (upper teeth flipped from jaw pose).
     const totalH = d.h + d.rl * 0.62;
     const isoScale = 6.6 / totalH;
     const centreY = (d.h - d.rl * 0.62) / 2; // midpoint crown tip..apex
     return (
-      <group
-        scale={isoScale}
-        position={[0, (up ? centreY : -centreY) * isoScale, 0]}
-        rotation={[0, 0, up ? Math.PI : 0]}
-      >
+      <group scale={isoScale} position={[0, -centreY * isoScale, 0]}>
         {toothBody}
       </group>
     );
@@ -1077,16 +1073,22 @@ function ModelTooth({
   };
   const neckY = (up ? 1 : -1) * size.y * scale * 0.08;
   return (
-    <group quaternion={quat}>
-      <primitive object={mesh} scale={[scale * aspect, scale, scale]} />
-      <group position={[0, neckY, 0]} rotation={[0, 0, up ? Math.PI : 0]}>
-        {issue && issue !== "wear" && (
-          <FxMesh k={issue} d={d} toothType={f % 10} up={up} />
-        )}
-        {issue === "wear" && <WearPatch d={d} k={f % 10} />}
-        {xray && issue !== "pulp" && (
-          <InternalHealthyPulp k={f % 10} up={up} d={d} />
-        )}
+    // Textbook Inspect orientation: crown UP, root DOWN for all teeth.
+    // The mesh + overlays are aligned crown-down for upper teeth (jaw
+    // pose), so flip the whole assembly about Z (keeps the buccal face
+    // toward the camera; pulp/condition overlays flip with the mesh).
+    <group rotation={[0, 0, up ? Math.PI : 0]}>
+      <group quaternion={quat}>
+        <primitive object={mesh} scale={[scale * aspect, scale, scale]} />
+        <group position={[0, neckY, 0]} rotation={[0, 0, up ? Math.PI : 0]}>
+          {issue && issue !== "wear" && (
+            <FxMesh k={issue} d={d} toothType={f % 10} up={up} />
+          )}
+          {issue === "wear" && <WearPatch d={d} k={f % 10} />}
+          {xray && issue !== "pulp" && (
+            <InternalHealthyPulp k={f % 10} up={up} d={d} />
+          )}
+        </group>
       </group>
     </group>
   );
