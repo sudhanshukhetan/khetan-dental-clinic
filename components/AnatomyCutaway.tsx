@@ -530,18 +530,18 @@ export default function AnatomyCutaway({
           bumpScale={0.006}
           roughnessMap={tex?.enamelRough ?? null}
           roughness={0.3}
-          clearcoat={1}
-          clearcoatRoughness={0.06}
+          clearcoat={0.4}
+          clearcoatRoughness={0.28}
           clearcoatRoughnessMap={tex?.enamelRough ?? null}
-          envMapIntensity={1.15}
-          specularIntensity={1.1}
-          reflectivity={0.95}
+          envMapIntensity={0.7}
+          specularIntensity={0.65}
+          reflectivity={0.5}
           ior={1.62}
-          transmission={ghost ? 0 : 0.16}
-          thickness={0.5}
+          transmission={0}
+          thickness={0}
           attenuationColor="#F0DCB2"
           attenuationDistance={0.9}
-          sheen={0.1}
+          sheen={0}
           sheenColor="#FFF6E0"
           transparent={ghost}
           opacity={ghost ? 0.3 : 1}
@@ -555,7 +555,7 @@ export default function AnatomyCutaway({
           bumpMap={tex?.enamelBump ?? null}
           bumpScale={0.004}
           roughness={0.24}
-          clearcoat={0.9}
+          clearcoat={0.4}
           transparent={ghost}
           opacity={ghost ? 0.3 : 1}
         />
@@ -632,7 +632,7 @@ export default function AnatomyCutaway({
           <meshPhysicalMaterial
             color="#60A5FA"
             roughness={0.18}
-            clearcoat={0.9}
+            clearcoat={0.4}
             transparent
             opacity={0.55}
           />
