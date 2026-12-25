@@ -495,7 +495,7 @@ export function buildPulpCanalGeometry(spec: RootSpec, crownH: number): THREE.Bu
   for (let i = 0; i <= tubular; i++) {
     const t = i / tubular;
     curve.getPointAt(t, P);
-    const r = 0.055 * Math.pow(1 - t, 0.8) + 0.0035; // tapers to hair-thin, no protruding ribbon
+    const r = 0.034 * Math.pow(1 - t, 0.8) + 0.0025; // v13 narrower round canal // tapers to hair-thin, no protruding ribbon
     const N = frames.normals[Math.min(i, tubular)], Bv = frames.binormals[Math.min(i, tubular)];
     for (let j = 0; j <= radial; j++) {
       const a = (j / radial) * Math.PI * 2;

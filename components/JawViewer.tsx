@@ -215,7 +215,7 @@ function FxMesh({
       return (
         <group>
           {/* Natural vascularized crimson pulp chamber & root canals (no neon glow) */}
-          <mesh position={[0, d.h * 0.56, 0]} scale={[d.w * 0.22, d.h * 0.34, d.d * 0.16]}>
+          <mesh position={[0, d.h * 0.62, 0]} scale={[d.w * 0.15, d.h * 0.3, d.d * 0.11]}>
             <sphereGeometry args={[1, 20, 16]} />
             <meshStandardMaterial color="#8E4A50" roughness={0.55} transparent opacity={0.62} />
           </mesh>
@@ -603,7 +603,7 @@ function InternalHealthyPulp({ k, up, d }: { k: number; up: boolean; d: ToothDim
     : [[-0.34, 0], [0.34, 0]]; // incisal corners for anterior teeth
   return (
     <group>
-      <mesh position={[0, d.h * 0.56, 0]} scale={[d.w * 0.22, d.h * 0.34, d.d * 0.16]}>
+      <mesh position={[0, d.h * 0.62, 0]} scale={[d.w * 0.15, d.h * 0.3, d.d * 0.11]}>
         <sphereGeometry args={[1, 28, 20]} />
         {mat}
       </mesh>
@@ -984,10 +984,13 @@ function ModelTooth({
       for (let i = 0; i < posR.count; i++) {
         const y = posR.getY(i);
         const t = ((y - tipY) * dirR) / Math.max(szR.y, 1e-6);
-        const pinch = 1 - 0.36 * Math.exp(-(((t - 0.38) / 0.08) ** 2)); // v11 clear neck constriction
+        const pinch = 1 - 0.2 * Math.exp(-(((t - 0.38) / 0.13) ** 2)); // v13 smooth neck, no enamel-cup step
         const widen = ant && t < 0.38 ? 1 + 0.26 * (1 - t / 0.38) : 1; // v11 broad crown
-        posR.setX(i, ctR.x + (posR.getX(i) - ctR.x) * pinch * widen);
-        posR.setZ(i, ctR.z + (posR.getZ(i) - ctR.z) * pinch * (ant && t < 0.38 ? 1.06 : 1));
+        // v13 root narrower than crown, tapering to a rounded apex
+        const rootT = Math.max(0, Math.min(1, (t - 0.38) / 0.62));
+        const taper = 1 - 0.42 * (rootT * rootT * (3 - 2 * rootT));
+        posR.setX(i, ctR.x + (posR.getX(i) - ctR.x) * pinch * widen * taper);
+        posR.setZ(i, ctR.z + (posR.getZ(i) - ctR.z) * pinch * (ant && t < 0.38 ? 1.06 : 1) * taper);
         if (t > 0.38) posR.setY(i, cejY + (y - cejY) * (ant ? 0.62 : 0.8)); // v11 root ~ crown length (was stretched 1.75x teardrop)
       }
       geo.computeVertexNormals();
@@ -1003,11 +1006,11 @@ function ModelTooth({
       for (let i = 0; i < pos0.count; i++) {
         const y = pos0.getY(i);
         if (up) {
-          const edge = bb0.min.y + 0.35;
-          if (y < edge) pos0.setY(i, bb0.min.y + 0.07 + (y - bb0.min.y) * 0.6);
+          const edge = bb0.min.y + 0.55;
+          if (y < edge) pos0.setY(i, bb0.min.y + 0.04 + (y - bb0.min.y) * 0.35);
         } else {
-          const edge = bb0.max.y - 0.35;
-          if (y > edge) pos0.setY(i, bb0.max.y - 0.07 - (bb0.max.y - y) * 0.6);
+          const edge = bb0.max.y - 0.55;
+          if (y > edge) pos0.setY(i, bb0.max.y - 0.04 - (bb0.max.y - y) * 0.35);
         }
       }
       geo.computeVertexNormals();

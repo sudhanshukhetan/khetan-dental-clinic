@@ -236,19 +236,19 @@ export default function AnatomyCutaway({
             [-crownW * 0.22, 0.04],
           ]
         : [
-            [-crownW * 0.22, topH * 0.42],
-            [0, topH * 0.54],
-            [crownW * 0.22, topH * 0.42],
-            [crownW * 0.16, 0.02],
-            [0.045, -rootLen * 0.96],
-            [-0.045, -rootLen * 0.96],
-            [-crownW * 0.16, 0.02],
+            [-crownW * 0.17, topH * 0.5],
+            [0, topH * 0.64],
+            [crownW * 0.17, topH * 0.5],
+            [crownW * 0.11, 0.02],
+            [0.028, -rootLen * 0.94],
+            [-0.028, -rootLen * 0.94],
+            [-crownW * 0.11, 0.02],
           ];
 
       // Alveolar Bone socket cutaway
       const boneYTop = issue === "gum" ? -0.34 : -0.14;
-      const boneW = crownW * 1.65;
-      const boneBot = -rootLen - 0.55;
+      const boneW = crownW * 1.32; // v13 smaller bone block
+      const boneBot = -rootLen - 0.32;
 
       const boneLathePts: [number, number][] = [
         [crownW * 0.72, boneYTop],
@@ -278,20 +278,20 @@ export default function AnatomyCutaway({
       const gumBot = boneYTop - 0.06;
       const gumLathePts: [number, number][] = [
         [crownW * 0.76, gumTop],
-        [crownW * 1.15, gumTop - 0.06],
+        [crownW * 0.98, gumTop - 0.06], // v13 trimmed gum skirt
         [boneW * 1.04, gumBot],
         [crownW * 0.72, boneYTop],
       ];
       const gumFacePts: [number, number][] = [
         [-boneW * 1.04, gumBot],
-        [-crownW * 1.15, gumTop - 0.06],
+        [-crownW * 0.98, gumTop - 0.06],
         [-crownW * 0.76, gumTop],
         [-crownW * 0.72, boneYTop],
         [-boneW, boneYTop - 0.08],
         [boneW, boneYTop - 0.08],
         [crownW * 0.72, boneYTop],
         [crownW * 0.76, gumTop],
-        [crownW * 1.15, gumTop - 0.06],
+        [crownW * 0.98, gumTop - 0.06], // v13 trimmed gum skirt
         [boneW * 1.04, gumBot],
       ];
 
@@ -332,31 +332,31 @@ export default function AnatomyCutaway({
     const r = multiRoot ? rootSpread : 0;
     const arteryMain = makeTube(
       [
-        [-0.1, -rootLen * 0.9, 0.015],
+        [-0.1, -rootLen * 0.96, 0.015],
         [-r - 0.02, -rootLen * 0.85, 0.02],
         [-r * 0.4, -rootLen * 0.35, 0.02],
         [-0.06, 0.05, 0.02],
-        [-0.14, topH * 0.42, 0.02],
+        [-0.11, topH * 0.55, 0.02],
       ],
       0.026
     );
     const veinMain = makeTube(
       [
-        [0.08, -rootLen * 0.9, 0.02],
+        [0.08, -rootLen * 0.96, 0.02],
         [r + 0.02, -rootLen * 0.85, 0.022],
         [r * 0.35, -rootLen * 0.35, 0.022],
         [0.05, 0.05, 0.022],
-        [0.14, topH * 0.42, 0.022],
+        [0.11, topH * 0.55, 0.022],
       ],
       0.025
     );
     const nerveMain = makeTube(
       [
-        [0.0, -rootLen * 0.92, 0.028],
+        [0.0, -rootLen * 0.97, 0.028],
         [0.0, -rootLen * 0.72, 0.028],
         [0.0, -rootLen * 0.2, 0.028],
         [0.0, topH * 0.24, 0.028],
-        [0.0, topH * 0.46, 0.028],
+        [0.0, topH * 0.58, 0.028],
       ],
       0.022
     );
@@ -515,17 +515,7 @@ export default function AnatomyCutaway({
       </mesh>
       </group>
 
-      {/* Cementum: pale bone-like skin over the root surface (cut edge strips) */}
-      {!multiRoot && (
-        <group>
-          {[-1, 1].map((sideSign) => (
-            <mesh key={sideSign} position={[sideSign * crownW * 0.6, -rootLen * 0.42, 0.007]} rotation={[0, 0, sideSign * 0.16]}>
-              <boxGeometry args={[0.035, rootLen * 0.82, 0.012]} />
-              <meshStandardMaterial color="#EFE0BC" map={tex?.dentinMap ?? null} roughness={0.58} />
-            </mesh>
-          ))}
-        </group>
-      )}
+      {/* v13: cementum strip boxes removed (read as beige sticks) */}
 
       {/* 3. Enamel Outer Crown + Glossy Cut Edge */}
       <group position={[0, explode * 0.42, explode * 1.7]}>

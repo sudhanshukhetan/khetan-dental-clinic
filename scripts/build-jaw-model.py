@@ -241,8 +241,15 @@ def reshape_gums(parts, bite_y):
     posterior ends rounded forward/inward) so every tooth vertex beyond
     the gum margin lies inside the gum superellipse envelope (worst 0.862)
     with molars inside rounded ends. Shipped GLB transformed directly;
-    asset extras modelVersion=v11, teeth page footer stamps "Model v12"
-    (v12 = Inspect crown-up/root-down presentation only, model unchanged).
+    asset extras modelVersion=v13, teeth page footer stamps "Model v13".
+    v13 (shipped GLB transformed directly from v12): teeth scaled back
+    up ~8-15% about crown-tip anchors and pulled slightly toward the
+    arch centre to close diastema gaps (front gaps ~1.0-1.6mm -> ~0.5-
+    1.0mm), lower/upper deep roots compressed so apices stay inside the
+    gum, gum brim expanded/thickened with rounded edge, posterior upper
+    gum raised/extended over the molars, lower trough filled toward an
+    alveolar form; containment worst 0.59 upper / 0.82 lower, zero
+    tooth vertices outside the gum envelope.
     v10 balance: domed gum envelope, no clipping planes.
 
     The shipped GLB was transformed directly from the v9 model (source
