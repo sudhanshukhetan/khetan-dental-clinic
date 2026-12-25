@@ -72,11 +72,13 @@ export const metadata: Metadata = {
       "max-video-preview": -1,
     },
   },
-  // Set GOOGLE_SITE_VERIFICATION in Vercel env to verify Search Console
-  // without a code change (value from Search Console > HTML tag method).
-  ...(process.env.GOOGLE_SITE_VERIFICATION
-    ? { verification: { google: process.env.GOOGLE_SITE_VERIFICATION } }
-    : {}),
+  // Search Console HTML-tag verification (public token, not a secret).
+  // GOOGLE_SITE_VERIFICATION env overrides if the property is re-verified.
+  verification: {
+    google:
+      process.env.GOOGLE_SITE_VERIFICATION ||
+      "chmp4aONn5AWUwvAHNyCCShT4mKK4eYUVGYWfWLCbco",
+  },
 };
 
 export default function RootLayout({
