@@ -965,7 +965,7 @@ export default function JawViewer() {
   const [mode, setMode] = useState<"jaw" | "inspect">("jaw");
   const [inspectStyle, setInspectStyle] = useState<"cutaway" | "whole" | "xray">("cutaway");
   const [showSocket, setShowSocket] = useState(true);
-  const [showLabels, setShowLabels] = useState(false); // labels off by default: less overlap on phones; toggle available
+  const [showLabels, setShowLabels] = useState(true);
   const [jawOpenDeg, setJawOpenDeg] = useState(6);
   const [xray, setXray] = useState(false);
   const [model, setModel] = useState<string | null>(null);

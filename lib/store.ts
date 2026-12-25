@@ -6,6 +6,7 @@ import {
   getDocs,
   query,
   where,
+  limit,
   runTransaction,
   addDoc,
   setDoc,
@@ -96,7 +97,7 @@ function withTimeout<T>(promise: Promise<T>, label: string): Promise<T> {
     const timer = setTimeout(() => {
       reject(
         new Error(
-          `${label} timed out. Please check your internet connection and try again, or call the clinic.`
+          `${label} timed out. Check your internet connection and verify Firestore Database is created & enabled in Firebase Console.`
         )
       );
     }, WRITE_TIMEOUT_MS);
@@ -116,13 +117,10 @@ function withTimeout<T>(promise: Promise<T>, label: string): Promise<T> {
 export function friendlyFirestoreError(err: any, fallback = "Operation failed."): string {
   const code = err?.code || "";
   if (code === "permission-denied") {
-    return "That action is not permitted. If you are the doctor, sign in to the Doctor Portal with the clinic Google account.";
+    return "Permission denied by Firestore rules. Make sure firestore.rules is deployed and (for Doctor Portal) you are signed in as dr.prachikhetan.bds18@gmail.com.";
   }
   if (code === "unavailable" || code === "failed-precondition") {
-    return "We could not reach the clinic booking system. Please check your connection and try again, or call the clinic.";
-  }
-  if (err?.message === "phone_mismatch" || err?.message === "not_found") {
-    return "No booking found with that ID and mobile number together. Please check both and try again.";
+    return "Firestore database is currently unreachable or not initialized in Firebase Console.";
   }
   if (err?.message === "full") return "That slot just filled up — pick another.";
   if (err?.message === "invalid_phone") return "Please enter a valid 10-digit mobile number.";
@@ -140,7 +138,7 @@ function todayOffsetISO(days: number): string {
 
 function makeId(prefix: string): string {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
-    return `${prefix}_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
+    return `${prefix}_${crypto.randomUUID().slice(0, 8)}`;
   }
   return `${prefix}_${Math.random().toString(36).slice(2, 10)}`;
 }
@@ -340,7 +338,7 @@ export function subscribeOpenDates(
     for (const s of rows) {
       if (!s.open || s.booked >= s.capacity || isSlotExpired(s.date, s.time)) continue;
       if (minDate && s.date < minDate) continue;
-      counts.set(s.date, (counts.get(s.date) ?? 0) + 1); // count open slot times, not seats
+      counts.set(s.date, (counts.get(s.date) ?? 0) + (s.capacity - s.booked));
     }
     cb(
       Array.from(counts.entries())
@@ -618,35 +616,59 @@ export function subscribeUserRecordsByUid(
   return () => window.removeEventListener(LOCAL_EVENT, onLocal);
 }
 
-/**
- * Subscribe to one record ONLY when Booking/Query ID and the mobile number
- * used for it match together. Phone-only or ID-only lookup is intentionally
- * not offered: a phone number alone must never reveal bookings/messages.
- * NOTE: Firestore rules still allow `get` by ID (needed for unauthenticated
- * patients), so the ID acts as a reference secret — true OTP verification
- * needs a server/Cloud Function; see README security notes.
- */
-export function subscribeVerifiedRecord(
-  kind: "appointment" | "query",
-  id: string,
+/** Subscribe to appointments & queries matching a 10-digit phone number in real time. */
+export function subscribeRecordsByPhone(
   phone: string,
-  cb: (row: Row | null) => void,
+  cb: (data: { appointments: Row[]; queries: Row[] }) => void,
   onError?: (msg: string) => void
 ): () => void {
   const phoneCheck = validateIndianPhone(phone);
-  if (phoneCheck.status !== "valid" || !id.trim()) {
-    cb(null);
+  if (phoneCheck.status !== "valid") {
+    cb({ appointments: [], queries: [] });
     return () => {};
   }
-  return subscribeRecordById(
-    kind,
-    id,
-    (row) => {
-      if (!row || String(row.phone || "") !== phoneCheck.normalized) cb(null);
-      else cb(row);
-    },
-    onError
-  );
+  const normalized = phoneCheck.normalized;
+
+  let appts: Row[] = [];
+  let queries: Row[] = [];
+  const push = () => cb({ appointments: appts, queries });
+
+  if (IS_FIREBASE_CONFIGURED) {
+    const u1 = onSnapshot(
+      query(collection(db, "appointments"), where("phone", "==", normalized), limit(15)),
+      (s) => {
+        appts = s.docs.map((d) => ({ id: d.id, ...d.data() }));
+        push();
+      },
+      (err) => onError?.(friendlyFirestoreError(err, "Could not look up appointments."))
+    );
+    const u2 = onSnapshot(
+      query(collection(db, "queries"), where("phone", "==", normalized), limit(15)),
+      (s) => {
+        queries = s.docs.map((d) => ({ id: d.id, ...d.data() }));
+        push();
+      },
+      (err) => onError?.(friendlyFirestoreError(err, "Could not look up queries."))
+    );
+    return () => {
+      u1();
+      u2();
+    };
+  }
+
+  const emit = () => {
+    appts = readLocal("appointments").filter((x) => x.phone === normalized);
+    queries = readLocal("queries").filter((x) => x.phone === normalized);
+    push();
+  };
+  emit();
+  const onLocal = () => emit();
+  window.addEventListener(LOCAL_EVENT, onLocal);
+  window.addEventListener("storage", onLocal);
+  return () => {
+    window.removeEventListener(LOCAL_EVENT, onLocal);
+    window.removeEventListener("storage", onLocal);
+  };
 }
 
 export async function addSlot(date: string, time: string, capacity: number) {

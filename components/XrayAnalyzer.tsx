@@ -122,10 +122,6 @@ export default function XrayAnalyzer({
       setError("Please upload a JPEG, PNG, or WebP photo of the X-ray.");
       return;
     }
-    if (file.size > 10 * 1024 * 1024) {
-      setError("That photo is larger than 10 MB. Please upload a smaller photo of the X-ray.");
-      return;
-    }
     try {
       const dataUrl = await compressImageToDataUrl(file);
       setImageUrl(dataUrl);
@@ -202,7 +198,7 @@ export default function XrayAnalyzer({
   async function copyClinicalNotes() {
     if (!result) return;
     const lines = [
-      `Khetan Dental Care — AI Radiograph Screening (${result.mode === "groq" ? "Groq AI" : "Sample preview"})`,
+      `Khetan Dental Care — AI Radiograph Screening (${result.mode === "groq" ? "Groq AI" : "Demo"})`,
       `DISCLAIMER: ${result.disclaimer}`,
       `Type: ${xrayType} | Age: ${patientAge || "Not provided"} | Image Quality: ${result.imageQuality} | Status: ${URGENCY_STYLES[result.urgency].label}`,
       `Summary: ${result.summary}`,
@@ -300,7 +296,7 @@ export default function XrayAnalyzer({
                 Tap to upload or drag &amp; drop a dental X-ray photo
               </p>
               <p className="text-xs opacity-65 mt-1">
-                JPEG, PNG, or WebP · up to 10 MB · OPG, IOPA, or Bitewing. Tip: crop out any name/ID printed on the film.
+                JPEG, PNG, or WebP · OPG, IOPA, or Bitewing (non-X-ray photos are refused)
               </p>
               <span className="mt-4 inline-block pill !py-1.5 !px-4 !text-xs">
                 Choose X-Ray Image
@@ -446,14 +442,15 @@ export default function XrayAnalyzer({
                 onChange={(e) => setPatientAge(e.target.value)}
               />
             </label>
-            {imageUrl && (
-              <div className="flex items-end">
-                <button type="button" className="pill w-full !py-2.5 !text-xs"
-                  onClick={() => inputRef.current?.click()}>
-                  Replace photo
-                </button>
-              </div>
-            )}
+            <div className="flex items-end">
+              <button
+                type="button"
+                className="pill w-full !py-2.5 !text-xs"
+                onClick={() => inputRef.current?.click()}
+              >
+                {imageUrl ? "Replace photo" : "Select photo"}
+              </button>
+            </div>
           </div>
 
           <label className="block text-xs">
@@ -492,20 +489,10 @@ export default function XrayAnalyzer({
             type="button"
             className="cta w-full"
             disabled={!imageUrl || !consent || busy}
-            aria-describedby="analyze-hint"
             onClick={() => runAnalysis()}
           >
-            {busy ? "Analysing your X-ray…" : "Analyse my X-ray"}
+            {busy ? "Analyzing X-ray with Groq AI…" : "Analyze X-Ray with Groq AI"}
           </button>
-          <p id="analyze-hint" className="text-xs opacity-75 text-center" role="status">
-            {busy
-              ? "This usually takes a few seconds…"
-              : !imageUrl
-                ? "Upload an X-ray photo above to enable analysis."
-                : !consent
-                  ? "Tick the consent box above to enable analysis."
-                  : "Ready — tap Analyse. The result is educational, not a diagnosis."}
-          </p>
         </div>
 
         {/* Right: Dual Patient & Doctor AI Results */}
@@ -513,13 +500,13 @@ export default function XrayAnalyzer({
           {!result ? (
             <div className="card p-6 sm:p-7 text-center space-y-2">
               <p className="text-brass uppercase tracking-widest text-[11px] font-medium">
-                How it works
+                Powered by Groq Vision AI
               </p>
               <h2 className="font-display text-3xl font-semibold">
-                A plain-language explanation of your X-ray
+                AI insights for patients &amp; doctors
               </h2>
               <p className="text-sm opacity-75 max-w-md mx-auto leading-relaxed">
-                Upload a clear photo of your dental X-ray. You will get a simple explanation of what may be visible, what to do next, and notes you can show Dr. Prachi. It does not replace an in-person examination.
+                Upload a clear dental X-ray photo on the left. The AI marks numbered regions on the image, shows confidence per finding, and separates next steps for <b>patients</b> and <b>doctors</b>.
               </p>
             </div>
           ) : (
@@ -555,7 +542,7 @@ export default function XrayAnalyzer({
                     >
                       {result.mode === "groq"
                         ? "Live Groq AI"
-                        : "Sample preview — not your result"}
+                        : "Demo Preview · Add GROQ_API_KEY"}
                     </span>
                     <span
                       className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium border ${

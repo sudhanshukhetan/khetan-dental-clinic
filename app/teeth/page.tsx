@@ -1,22 +1,18 @@
 "use client";
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import SiteFooter from "@/components/SiteFooter";
 
 const JawViewer = dynamic(() => import("@/components/JawViewer"), {
   ssr: false,
   loading: () => (
-    <div role="status" aria-live="polite" className="rounded-2xl border border-line bg-white/60 p-16 text-center text-sm opacity-80 space-y-3">
-      <span className="mx-auto block size-8 rounded-full border-2 border-line border-t-brass animate-spin" aria-hidden />
-      <p>Loading the 3D jaw model… this can take a few seconds on slower connections.</p>
-      <p className="text-xs">If it does not load, you can still <a className="underline" href="/#book">book a check-up</a> or call the clinic.</p>
+    <div className="rounded-2xl border border-line bg-white/60 p-16 text-center text-sm opacity-75">
+      Preparing realistic 3D jaw &amp; teeth model…
     </div>
   ),
 });
 
 export default function Teeth() {
   return (
-    <>
     <main className="max-w-7xl mx-auto px-5 py-7 pb-16">
       <div className="flex items-center justify-between flex-wrap gap-3">
         <Link href="/" className="pill !py-1.5 !px-4 !text-xs">
@@ -40,13 +36,6 @@ export default function Teeth() {
         </p>
       </header>
       <JawViewer />
-      <p className="text-center text-xs opacity-70 mt-6">
-        Educational model only — not a diagnosis. Questions about a tooth?{" "}
-        <Link href="/#ask" className="underline">Ask the Doctor</Link> or{" "}
-        <Link href="/#book" className="underline">book a check-up</Link>.
-      </p>
     </main>
-    <SiteFooter />
-    </>
   );
 }

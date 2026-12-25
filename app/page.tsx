@@ -3,12 +3,8 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import type { User } from "firebase/auth";
-import { auth, clean, IS_FIREBASE_CONFIGURED } from "@/lib/firebase";
-import { onAuthStateChanged } from "firebase/auth";
-import { SERVICES, SERVICE_DESCRIPTIONS } from "@/lib/data";
-import { CLINIC, DOCTOR_PROFILE, MAP_EMBED_URL, whatsappUrl } from "@/lib/clinic";
-import { formatDateIN, formatDateTimeIN, formatTime12h } from "@/lib/format";
-import { PATIENT_REVIEWS, GOOGLE_REVIEW_URL } from "@/lib/reviews";
+import { WA, clean, IS_FIREBASE_CONFIGURED } from "@/lib/firebase";
+import { SERVICES } from "@/lib/data";
 import { validateIndianPhone } from "@/lib/phone";
 import PhoneInput from "@/components/PhoneInput";
 import GoogleAuthButton from "@/components/GoogleAuthButton";
@@ -50,12 +46,6 @@ export default function Home() {
   const [services, setServices] = useState<[string, string][]>(SERVICES);
   const [user, setUser] = useState<User | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [selectedService, setSelectedService] = useState(SERVICES[0][0]);
-
-  useEffect(() => {
-    if (!IS_FIREBASE_CONFIGURED) return;
-    return onAuthStateChanged(auth, setUser);
-  }, []);
 
   useEffect(() => {
     const f = () =>
@@ -106,17 +96,18 @@ export default function Home() {
               <a href="#status" className="opacity-75 hover:opacity-100 transition">
                 Status
               </a>
-              <a href="#doctor" className="opacity-75 hover:opacity-100 transition">
-                Doctor
-              </a>
-              <a href="#visit" className="opacity-75 hover:opacity-100 transition">
-                Visit
-              </a>
+              <GoogleAuthButton onUserChange={setUser} />
+              <Link
+                href="/admin"
+                className="rounded-full border border-line bg-white px-3 py-1.5 hover:border-brass hover:text-brass-dark transition"
+              >
+                Doctor Portal
+              </Link>
             </div>
 
             {/* Mobile navigation controls */}
             <div className="flex md:hidden items-center gap-2">
-              <a href="#book" className="cta !min-h-[40px] !px-4 !py-1.5 !text-xs">Book</a>
+              <GoogleAuthButton onUserChange={setUser} />
               <button
                 type="button"
                 onClick={() => setMenuOpen((o) => !o)}
@@ -174,15 +165,13 @@ export default function Home() {
               >
                 My Bookings &amp; Status
               </a>
-              <a href="#doctor" onClick={() => setMenuOpen(false)} className="rounded-xl px-3 py-3 hover:bg-cream transition">
-                Meet Dr. Prachi Khetan
-              </a>
-              <a href="#visit" onClick={() => setMenuOpen(false)} className="rounded-xl px-3 py-3 hover:bg-cream transition">
-                Visit &amp; Directions
-              </a>
-              <a href="#faqs" onClick={() => setMenuOpen(false)} className="rounded-xl px-3 py-3 hover:bg-cream transition">
-                FAQs &amp; Emergencies
-              </a>
+              <Link
+                href="/admin"
+                onClick={() => setMenuOpen(false)}
+                className="rounded-xl px-3 py-3 bg-sage/40 font-medium hover:bg-sage/60 transition"
+              >
+                Doctor Portal
+              </Link>
             </div>
           )}
         </div>
@@ -204,24 +193,19 @@ export default function Home() {
           <span className="size-1.5 rounded-full bg-emerald-600" aria-hidden />
           Open all days · 10:00 AM – 7:00 PM
         </p>
-        <div className="mt-6 flex flex-col items-center gap-3">
-          <a href="#book" className="cta w-full sm:w-auto !px-8 !py-3.5 !text-base shadow-md">
+        <div className="mt-6 flex flex-col sm:flex-row gap-2.5 sm:gap-3 justify-center">
+          <a href="#book" className="cta w-full sm:w-auto">
             Book appointment
           </a>
-          <div className="flex flex-wrap justify-center gap-x-4 gap-y-1 text-sm">
-            <a href={CLINIC.phoneHref} className="underline decoration-brass/60 hover:text-brass-dark py-1">
-              Call {CLINIC.phoneDisplay}
-            </a>
-            <a href={whatsappUrl()} target="_blank" rel="noopener noreferrer" className="underline decoration-brass/60 hover:text-brass-dark py-1">
-              WhatsApp the clinic
-            </a>
-            <Link href="/teeth" className="underline decoration-brass/60 hover:text-brass-dark py-1">
-              3D Teeth Guide
-            </Link>
-            <Link href="/xray" className="underline decoration-brass/60 hover:text-brass-dark py-1">
-              AI X-Ray Checker
-            </Link>
-          </div>
+          <Link href="/teeth" className="pill w-full sm:w-auto">
+            Interactive 3D Teeth Guide
+          </Link>
+          <Link href="/xray" className="pill w-full sm:w-auto">
+            AI X-Ray Checker
+          </Link>
+          <a href="tel:+919387601866" className="pill w-full sm:w-auto">
+            Call 9387601866
+          </a>
         </div>
         {!IS_FIREBASE_CONFIGURED && (
           <p className="mt-5 inline-block rounded-full bg-sage/60 px-3.5 py-1 text-[11px] text-ink/80">
@@ -236,37 +220,18 @@ export default function Home() {
         <h2 className="font-display text-3xl font-semibold mb-1">
           Services &amp; treatments
         </h2>
-        <p className="text-sm opacity-75 mb-5">
-          Tap a treatment to book it. Fees below are <b>indicative</b> — your final treatment plan and fee are
-          confirmed after clinical examination, before treatment begins.{" "}
-          <a className="underline decoration-brass/60 hover:text-brass-dark" href={whatsappUrl("Hello Khetan Dental Care, please share indicative fees for: ")} target="_blank" rel="noopener noreferrer">
-            Ask on WhatsApp
-          </a>{" "}
-          if you are unsure which treatment you need.
+        <p className="text-sm opacity-70 mb-5">
+          Personalised dental care — treatment plan is confirmed after clinical examination.
         </p>
         <div className="grid sm:grid-cols-2 gap-3">
-          {services.map(([n, fee]) => (
-            <button
+          {services.map(([n]) => (
+            <div
               key={n}
-              type="button"
-              onClick={() => {
-                setSelectedService(n);
-                document.getElementById("book")?.scrollIntoView({ behavior: "smooth" });
-              }}
-              className="card p-4 text-left hover:border-brass focus-visible:outline focus-visible:outline-2 focus-visible:outline-brass transition group"
-              aria-label={`Book ${n}`}
+              className="card p-4 flex items-center gap-3"
             >
-              <span className="flex items-start justify-between gap-3">
-                <span className="text-sm sm:text-base font-medium">{n}</span>
-                <span className="text-sm font-semibold text-brass-dark whitespace-nowrap">
-                  {fee && fee.trim() ? fee : "Ask for fee"}
-                </span>
-              </span>
-              {SERVICE_DESCRIPTIONS[n] && (
-                <span className="block text-xs opacity-75 mt-1 leading-relaxed">{SERVICE_DESCRIPTIONS[n]}</span>
-              )}
-              <span className="block text-xs font-medium text-brass-dark mt-2 group-hover:underline">Book this treatment →</span>
-            </button>
+              <span className="size-2 rounded-full bg-brass shrink-0" aria-hidden />
+              <span className="text-sm sm:text-base font-medium">{n}</span>
+            </div>
           ))}
         </div>
         <p className="text-sm mt-3 opacity-80">
@@ -311,7 +276,7 @@ export default function Home() {
 
       <Divider />
 
-      <section id="doctor" className="grid sm:grid-cols-[180px_1fr] gap-6 items-center">
+      <section className="grid sm:grid-cols-[180px_1fr] gap-6 items-center">
         <div className="relative size-40 rounded-full border-2 border-brass bg-sage grid place-items-center overflow-hidden font-display text-5xl text-ink/80 mx-auto sm:mx-0">
           {!imgMissing ? (
             <img
@@ -340,9 +305,6 @@ export default function Home() {
           <p>
             <b>Languages:</b> English, Assamese, Hindi, Marwadi
           </p>
-          {DOCTOR_PROFILE.qualifications && <p><b>Qualifications:</b> {DOCTOR_PROFILE.qualifications}</p>}
-          {DOCTOR_PROFILE.yearsExperience && <p><b>Experience:</b> {DOCTOR_PROFILE.yearsExperience}</p>}
-          {DOCTOR_PROFILE.registrationNumber && <p><b>Registration:</b> {DOCTOR_PROFILE.registrationNumber}</p>}
           <p className="break-all sm:break-normal">
             <a
               className="underline decoration-brass/60 hover:text-brass-dark"
@@ -356,7 +318,7 @@ export default function Home() {
 
       <Divider />
 
-      <Booking services={services} user={user} selectedService={selectedService} onServiceChange={setSelectedService} />
+      <Booking services={services} user={user} />
 
       <Divider />
 
@@ -368,28 +330,26 @@ export default function Home() {
 
       <Divider />
 
-      <Faqs />
-
-      <Divider />
-
       <VisitAndReviews />
 
-      <footer className="mt-16 text-center text-xs text-ink/70 space-y-2">
+      <footer className="mt-16 text-center text-xs opacity-60 space-y-1">
         <p>
-          © {CLINIC.name} · {CLINIC.addressLine} · {CLINIC.hoursDisplay}
+          © Khetan Dental Care · Raha New Chariali, Near Assam Gramin Vikas Bank, Raha, Nagaon, Assam 782103 · Open all days, 10:00 AM – 7:00 PM
         </p>
-        <p className="flex flex-wrap justify-center gap-x-3 gap-y-1">
-          <a href={CLINIC.phoneHref} className="underline hover:text-brass-dark">Call {CLINIC.phoneDisplay}</a>
-          <a href={whatsappUrl()} target="_blank" rel="noopener noreferrer" className="underline hover:text-brass-dark">WhatsApp</a>
-          <a href={CLINIC.googleMapsUrl} target="_blank" rel="noopener noreferrer" className="underline hover:text-brass-dark">Directions on Google Maps</a>
-          <Link href="/privacy" className="underline hover:text-brass-dark">Privacy</Link>
-          <Link href="/cancellation" className="underline hover:text-brass-dark">Cancellation policy</Link>
-          <Link href="/status" className="underline hover:text-brass-dark">My bookings</Link>
+        <p>
+          <a
+            href="https://maps.app.goo.gl/UmmY3MhjpGZFiqTL8"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="underline hover:opacity-100"
+          >
+            Directions on Google Maps
+          </a>
+          {" · "}
+          <Link href="/admin" className="underline hover:opacity-100">
+            Doctor Portal
+          </Link>
         </p>
-        <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
-          <GoogleAuthButton onUserChange={setUser} />
-          <Link href="/admin" className="underline hover:text-brass-dark">Doctor Portal</Link>
-        </div>
       </footer>
       </main>
 
@@ -403,7 +363,7 @@ export default function Home() {
             Call
           </a>
           <a
-            href={whatsappUrl()}
+            href={`https://wa.me/${WA}`}
             target="_blank"
             rel="noopener noreferrer"
             className="pill !min-h-[42px] !px-2 !py-2 !text-xs"
@@ -419,20 +379,16 @@ export default function Home() {
 function Booking({
   services,
   user,
-  selectedService,
-  onServiceChange,
 }: {
   services: [string, string][];
   user: User | null;
-  selectedService: string;
-  onServiceChange: (s: string) => void;
 }) {
   const [minDate, setMinDate] = useState("");
   const [f, setF] = useState({
     name: "",
     phone: "",
     date: "",
-    service: selectedService,
+    service: SERVICES[0][0],
     notes: "",
     consent: false,
   });
@@ -466,10 +422,6 @@ function Booking({
       setF((prev) => (prev.name ? prev : { ...prev, name: user.displayName || "" }));
     }
   }, [user]);
-
-  useEffect(() => {
-    setF((prev) => ({ ...prev, service: selectedService }));
-  }, [selectedService]);
 
   const [slotsErr, setSlotsErr] = useState("");
 
@@ -525,13 +477,12 @@ function Booking({
         notes: f.notes,
         uid: user?.uid,
       });
-      const when = formatDateTimeIN(f.date, sel.time);
-      const text = `Hello Khetan Dental Care, I have requested an appointment.\nBooking ID: ${id}\nName: ${name}\nService: ${f.service}\nWhen: ${when}\nPlease confirm.`;
-      const waUrl = whatsappUrl(text);
-      const smsBody = `Khetan Dental Care Booking\nID: ${id}\n${when}\nService: ${f.service}\nCheck/Cancel/Reschedule: ${CLINIC.siteUrl}/status?id=${id} (you will also need your mobile number)`;
+      const text = `Khetan Dental Care booking\nID: ${id}\nName: ${name}\nPhone: ${phone}\nService: ${f.service}\nDate: ${f.date} at ${sel.time}`;
+      const waUrl = `https://wa.me/${WA}?text=${encodeURIComponent(text)}`;
+      const smsBody = `Khetan Dental Care Booking\nID: ${id}\nDate: ${f.date} at ${sel.time}\nService: ${f.service}\nCheck/Cancel/Reschedule: https://khetan-dental-clinic.vercel.app/status?id=${id}`;
       const smsUrl = `sms:?&body=${encodeURIComponent(smsBody)}`;
       setBookedInfo({ id, waUrl, smsUrl });
-      setMsg(`Appointment requested for ${when}. It is Pending until the clinic confirms. Save your Booking ID: ${id} — you will need it with your mobile number to check status.`);
+      setMsg(`Appointment requested! Save your Booking ID: ${id}`);
       setSel(null);
       setFieldErrs({});
       setF((prev) => ({
@@ -555,23 +506,15 @@ function Booking({
 
   return (
     <section id="book">
-      <h2 className="font-display text-3xl font-semibold mb-2">
+      <h2 className="font-display text-3xl font-semibold mb-4">
         Book an appointment
       </h2>
-      <p className="text-sm opacity-75 mb-4">
-        Choose a date and one of the clinic&apos;s open slot times. Your request stays <b>Pending</b> until the
-        clinic confirms it. If no slot suits you,{" "}
-        <a className="underline decoration-brass/60 hover:text-brass-dark" href={whatsappUrl("Hello Khetan Dental Care, I could not find a suitable online slot. Please help me book an appointment.")} target="_blank" rel="noopener noreferrer">WhatsApp us</a>{" "}
-        or call <a className="underline decoration-brass/60 hover:text-brass-dark" href={CLINIC.phoneHref}>{CLINIC.phoneDisplay}</a>.
-      </p>
       <form onSubmit={submit} noValidate className="card p-5 sm:p-6 grid gap-3.5">
         <div className="grid sm:grid-cols-2 gap-3.5">
           <div>
-            <label htmlFor="book-name" className="block text-xs font-medium text-ink/80 mb-1">Full name</label>
             <input
-              id="book-name" autoComplete="name"
               className={`inp ${fieldErrs.name ? "border-red-500" : ""}`}
-              placeholder="e.g. Priya Sharma"
+              placeholder="Full name"
               maxLength={80}
               value={f.name}
               onChange={(e) => {
@@ -587,13 +530,12 @@ function Booking({
           </div>
           <div>
             <PhoneInput
-              label="Mobile number (10-digit)"
               value={f.phone}
               onChange={(phone) => {
                 setF({ ...f, phone });
                 if (fieldErrs.phone) setFieldErrs({ ...fieldErrs, phone: undefined });
               }}
-              placeholder="e.g. 93876 01866"
+              placeholder="Phone (10-digit mobile)"
             />
             {fieldErrs.phone && validateIndianPhone(f.phone).status === "empty" && (
               <p role="alert" className="mt-1 text-xs text-red-600">
@@ -603,25 +545,22 @@ function Booking({
           </div>
         </div>
         <div className="grid sm:grid-cols-2 gap-3.5">
-          <div>
-            <label htmlFor="book-service" className="block text-xs font-medium text-ink/80 mb-1">
-              Treatment
-              {(() => { const fee = services.find(([n]) => n === f.service)?.[1]; return fee ? <span className="font-normal opacity-75"> · indicative fee {fee}</span> : null; })()}
-            </label>
-            <select id="book-service" className="inp" value={f.service}
-              onChange={(e) => { setF({ ...f, service: e.target.value }); onServiceChange(e.target.value); }}>
-              {services.map(([n, fee]) => (
-                <option key={n} value={n}>{n}{fee ? ` — ${fee}` : ""}</option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label htmlFor="book-date" className="block text-xs font-medium text-ink/80 mb-1">
-              Preferred date{f.date ? <span className="font-normal opacity-75"> · {formatDateIN(f.date)}</span> : null}
-            </label>
-            <input id="book-date" className="inp" type="date" min={minDate} value={f.date}
-              onChange={(e) => setF({ ...f, date: e.target.value })} />
-          </div>
+          <select
+            className="inp"
+            value={f.service}
+            onChange={(e) => setF({ ...f, service: e.target.value })}
+          >
+            {services.map(([n]) => (
+              <option key={n}>{n}</option>
+            ))}
+          </select>
+          <input
+            className="inp"
+            type="date"
+            min={minDate}
+            value={f.date}
+            onChange={(e) => setF({ ...f, date: e.target.value })}
+          />
         </div>
         <div>
           {openDates.length > 0 && (
@@ -638,14 +577,14 @@ function Booking({
                     aria-pressed={f.date === d.date}
                     onClick={() => setF({ ...f, date: d.date })}
                   >
-                    {formatDateIN(d.date, false)} · {d.count} slot{d.count === 1 ? "" : "s"}
+                    {d.date} · {d.count} open
                   </button>
                 ))}
               </div>
             </div>
           )}
-          <p className="text-xs font-medium text-ink/80 mb-2" id="slot-label">
-            Available time slots{f.date ? ` on ${formatDateIN(f.date)}` : ""}
+          <p className="text-xs font-medium opacity-70 mb-2">
+            Available time slots
           </p>
           <div className="grid grid-cols-2 sm:flex sm:flex-wrap gap-2">
             {slotsErr && (
@@ -654,9 +593,8 @@ function Booking({
               </span>
             )}
             {f.date && !slotsErr && !slots.length && (
-              <span className="col-span-2 text-sm opacity-80">
-                No open online slots on {formatDateIN(f.date)}. Try another date above, or{" "}
-                <a className="underline" href={whatsappUrl(`Hello Khetan Dental Care, are there any appointments available on ${formatDateIN(f.date)}?`)} target="_blank" rel="noopener noreferrer">ask on WhatsApp</a>.
+              <span className="col-span-2 text-sm opacity-70">
+                No open slots on this date.
               </span>
             )}
             {slots.map((s) => (
@@ -670,7 +608,7 @@ function Booking({
                   if (fieldErrs.slot) setFieldErrs({ ...fieldErrs, slot: undefined });
                 }}
               >
-                {formatTime12h(s.time)}
+                {s.time} · {s.capacity - s.booked} left
               </button>
             ))}
           </div>
@@ -680,18 +618,14 @@ function Booking({
             </p>
           )}
         </div>
-        <div>
-          <label htmlFor="book-notes" className="block text-xs font-medium text-ink/80 mb-1">Chief complaint / notes (optional)</label>
         <textarea
-          id="book-notes"
           className="inp"
           rows={3}
           maxLength={500}
-          placeholder="e.g. Pain in lower right tooth since 2 days"
+          placeholder="Chief complaint / notes (optional)"
           value={f.notes}
           onChange={(e) => setF({ ...f, notes: e.target.value })}
         />
-        </div>
         <div>
           <label className="text-sm flex gap-2 items-start cursor-pointer">
             <input
@@ -704,9 +638,8 @@ function Booking({
               }}
             />
             <span>
-              I consent to the clinic storing these details to manage my appointment, as described in the{" "}
-              <Link href="/privacy" className="underline" target="_blank">privacy policy</Link>. I have read the{" "}
-              <Link href="/cancellation" className="underline" target="_blank">cancellation policy</Link>.
+              I consent to the clinic storing these details to manage my
+              appointment.
             </span>
           </label>
           {fieldErrs.consent && (
@@ -777,7 +710,6 @@ function Ask({ user }: { user: User | null }) {
   const [q, setQ] = useState({ name: "", phone: "", question: "" });
   const [m, setM] = useState("");
   const [busy, setBusy] = useState(false);
-  const [errs, setErrs] = useState<{ name?: string; phone?: string; question?: string }>({});
 
   useEffect(() => {
     if (user?.displayName) {
@@ -789,12 +721,9 @@ function Ask({ user }: { user: User | null }) {
     e.preventDefault();
     setM("");
     const phoneCheck = validateIndianPhone(q.phone);
-    const next: typeof errs = {};
-    if (!q.name.trim()) next.name = "Please enter your name.";
-    if (phoneCheck.status !== "valid") next.phone = phoneCheck.message || "Enter a valid 10-digit mobile number.";
-    if (!q.question.trim()) next.question = "Please write your question.";
-    setErrs(next);
-    if (Object.keys(next).length) return setM("Please fix the highlighted fields above.");
+    if (phoneCheck.status !== "valid") {
+      return setM(phoneCheck.message || "Please enter a valid 10-digit mobile number.");
+    }
     setBusy(true);
     try {
       const qid = await submitQuery({
@@ -824,44 +753,38 @@ function Ask({ user }: { user: User | null }) {
       <h2 className="font-display text-3xl font-semibold mb-4">
         Ask the Doctor
       </h2>
-      <p className="text-sm opacity-75 -mt-2 mb-4">
-        For non-urgent questions. For severe pain, swelling or bleeding, call{" "}
-        <a className="underline" href={CLINIC.phoneHref}>{CLINIC.phoneDisplay}</a> instead.
-      </p>
-      <form onSubmit={send} noValidate className="card p-5 sm:p-6 grid gap-3.5">
+      <form onSubmit={send} className="card p-5 sm:p-6 grid gap-3.5">
         <div className="grid sm:grid-cols-2 gap-3.5">
-          <div>
-            <label htmlFor="ask-name" className="block text-xs font-medium text-ink/80 mb-1">Your name</label>
-            <input id="ask-name" autoComplete="name" className={`inp ${errs.name ? "border-red-500" : ""}`}
-              placeholder="e.g. Priya Sharma" maxLength={80} value={q.name}
-              onChange={(e) => { setQ({ ...q, name: e.target.value }); setErrs({ ...errs, name: undefined }); }} />
-            {errs.name && <p role="alert" className="mt-1 text-xs text-red-600">{errs.name}</p>}
-          </div>
-          <div>
-            <PhoneInput label="Mobile number (10-digit)" value={q.phone}
-              onChange={(phone) => { setQ({ ...q, phone }); setErrs({ ...errs, phone: undefined }); }}
-              placeholder="e.g. 93876 01866" />
-            {errs.phone && validateIndianPhone(q.phone).status === "empty" && (
-              <p role="alert" className="mt-1 text-xs text-red-600">{errs.phone}</p>
-            )}
-          </div>
+          <input
+            className="inp"
+            placeholder="Name"
+            maxLength={80}
+            value={q.name}
+            onChange={(e) => setQ({ ...q, name: e.target.value })}
+            required
+          />
+          <PhoneInput
+            value={q.phone}
+            onChange={(phone) => setQ({ ...q, phone })}
+            placeholder="Phone (10-digit mobile)"
+          />
         </div>
-        <div>
-          <label htmlFor="ask-question" className="block text-xs font-medium text-ink/80 mb-1">Your question</label>
-          <textarea id="ask-question" className={`inp ${errs.question ? "border-red-500" : ""}`}
-            rows={3} maxLength={1000} placeholder="e.g. My wisdom tooth hurts when I chew. Should I get it removed?"
-            value={q.question}
-            onChange={(e) => { setQ({ ...q, question: e.target.value }); setErrs({ ...errs, question: undefined }); }} />
-          {errs.question && <p role="alert" className="mt-1 text-xs text-red-600">{errs.question}</p>}
-          <p className="mt-1 text-xs opacity-70">Your details are used only to reply — see the <Link href="/privacy" className="underline">privacy policy</Link>.</p>
-        </div>
+        <textarea
+          className="inp"
+          rows={3}
+          maxLength={1000}
+          placeholder="Your question"
+          value={q.question}
+          onChange={(e) => setQ({ ...q, question: e.target.value })}
+          required
+        />
         <div className="flex gap-3 flex-wrap items-center">
           <button className="cta" disabled={busy}>
             {busy ? "Sending..." : "Send query"}
           </button>
           <a
             className="pill"
-            href={whatsappUrl()}
+            href={`https://wa.me/${WA}`}
             target="_blank"
             rel="noopener noreferrer"
           >
@@ -889,68 +812,35 @@ function Ask({ user }: { user: User | null }) {
 
 const CLINIC_HIGHLIGHTS = [
   {
-    title: "Fees explained first",
-    quote: "Indicative fees are listed with each treatment above, and your final plan and fee are confirmed after examination — before treatment begins.",
+    title: "Gentle, transparent care",
+    quote:
+      "Clear explanation of treatment options and indicative fees before any procedure begins.",
   },
   {
     title: "Open all 7 days",
-    quote: "10:00 AM – 7:00 PM every day including Sundays, for working families and students.",
+    quote:
+      "Convenient 10:00 AM – 7:00 PM clinic hours every day including Sundays for working families and students.",
   },
   {
     title: "Modern dental care in Raha",
-    quote: "Fellowship-trained in implantology and wisdom tooth impaction, plus endodontic and preventive dentistry.",
+    quote:
+      "Fellowship-trained in implantology and wisdom tooth impaction, plus endodontic and preventive dentistry.",
   },
 ];
 
-const FAQS: [string, string][] = [
-  ["Do I need an appointment, or can I just walk in?",
-   "Booking ahead is recommended so your slot is held for you. If you are in pain, call or WhatsApp the clinic first and we will advise on the earliest option."],
-  ["Are the fees on this website final?",
-   "No — they are indicative. The exact treatment and fee depend on clinical examination (and X-ray if needed) and are explained before treatment starts."],
-  ["How do I pay? Is insurance accepted?",
-   "Please ask the clinic about current payment options and any insurance/reimbursement paperwork before treatment — this website does not collect online payment."],
-  ["How are instruments sterilised?",
-   "Ask us during your visit and we will happily explain our sterilisation process. If you ever have a concern about cleanliness, please raise it with Dr. Prachi directly."],
-  ["What should I do if a tooth is knocked out?",
-   "General first aid: hold the tooth by the crown (not the root), rinse briefly without scrubbing if dirty, and try to place it back in the socket or keep it in milk/saliva. Reach a dentist as fast as possible — ideally within 30–60 minutes. For bleeding that will not stop, facial swelling, or difficulty breathing/swallowing, seek emergency medical care immediately."],
-  ["What if I have severe tooth pain or swelling?",
-   "Call the clinic on +91 93876 01866 during opening hours (10:00 AM – 7:00 PM, all days). Outside hours, or with fever, spreading swelling, or trouble opening your mouth/breathing, go to the nearest hospital emergency."],
-  ["How do I cancel or reschedule?",
-   "Use My Bookings & Status with your Booking ID and mobile number, or call/WhatsApp the clinic. Please tell us as early as you can so another patient can use the slot."],
-];
-
-function Faqs() {
-  return (
-    <section id="faqs" className="space-y-4">
-      <h2 className="font-display text-3xl font-semibold">FAQs &amp; emergencies</h2>
-      <div className="grid gap-2.5">
-        {FAQS.map(([q, a]) => (
-          <details key={q} className="card px-4 py-3 group">
-            <summary className="cursor-pointer text-sm font-medium list-none flex justify-between gap-3">
-              <span>{q}</span>
-              <span aria-hidden className="text-brass-dark group-open:rotate-45 transition">+</span>
-            </summary>
-            <p className="text-sm opacity-80 leading-relaxed mt-2">{a}</p>
-          </details>
-        ))}
-      </div>
-      <p className="text-xs opacity-70">
-        Emergency guidance above is general information, not medical advice for your specific case.
-      </p>
-    </section>
-  );
-}
-
 function VisitAndReviews() {
+  const mapUrl = "https://maps.app.goo.gl/UmmY3MhjpGZFiqTL8";
+  const mapQuery = "Assam+Gramin+Vikash+Bank+Raha+Nagaon+Assam+782103";
   return (
-    <section id="visit" className="space-y-8">
+    <section className="space-y-8">
+      {/* Visit the Clinic + Google Maps Embed */}
       <div className="space-y-4">
         <h2 className="font-display text-3xl font-semibold">Visit the clinic</h2>
         <div className="card overflow-hidden grid md:grid-cols-[1.2fr_1fr]">
           <div className="min-h-[260px] bg-sage/20">
             <iframe
-              title="Khetan Dental Care, Raha New Chariali on Google Maps"
-              src={MAP_EMBED_URL}
+              title="Khetan Dental Care on Google Maps"
+              src={`https://maps.google.com/maps?q=${mapQuery}&t=&z=15&ie=UTF8&iwloc=&output=embed`}
               className="w-full h-full min-h-[260px] border-0"
               loading="lazy"
               referrerPolicy="no-referrer-when-downgrade"
@@ -958,56 +848,70 @@ function VisitAndReviews() {
           </div>
           <div className="p-5 sm:p-6 flex flex-col justify-between gap-4 text-sm">
             <div className="space-y-2">
-              <p className="text-brass-dark uppercase tracking-widest text-xs font-medium">{CLINIC.name}</p>
-              <p className="font-medium leading-relaxed">{CLINIC.addressLine}</p>
-              <p className="opacity-80">Landmark: near Assam Gramin Vikas Bank, Raha New Chariali.</p>
-              <p className="opacity-80"><b>Timings:</b> {CLINIC.hoursDisplay}</p>
+              <p className="text-brass uppercase tracking-widest text-xs font-medium">
+                Khetan Dental Care
+              </p>
+              <p className="font-medium leading-relaxed">
+                Raha New Chariali, Near Assam Gramin Vikas Bank, Raha, Nagaon, Assam 782103
+              </p>
+              <p className="opacity-80">
+                <b>Timings:</b> Open all days · 10:00 AM – 7:00 PM
+              </p>
               <p className="opacity-80">
                 <b>Phone:</b>{" "}
-                <a href={CLINIC.phoneHref} className="underline">{CLINIC.phoneDisplay}</a>
+                <a href="tel:+919387601866" className="underline">
+                  +91 93876 01866
+                </a>
               </p>
             </div>
             <div className="flex flex-wrap gap-2">
-              <a href={CLINIC.googleMapsUrl} target="_blank" rel="noopener noreferrer" className="cta !py-2 !px-4 !text-xs">
-                Get directions
+              <a
+                href={mapUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="cta !py-2 !px-4 !text-xs"
+              >
+                Open in Google Maps
               </a>
-              <a href={whatsappUrl("Hello Khetan Dental Care, I need directions to the clinic.")} target="_blank" rel="noopener noreferrer" className="pill !py-1.5 !px-4 !text-xs">
-                WhatsApp clinic
+              <a
+                href={`https://wa.me/${WA}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="pill !py-1.5 !px-4 !text-xs"
+              >
+                WhatsApp Clinic
               </a>
             </div>
           </div>
         </div>
       </div>
 
+      {/* Patient Care & Google Reviews */}
       <div className="space-y-4">
         <div className="flex items-end justify-between gap-3 flex-wrap">
           <div>
-            <h2 className="font-display text-3xl font-semibold">Patient reviews</h2>
+            <h2 className="font-display text-3xl font-semibold">
+              Patient reviews &amp; care
+            </h2>
             <p className="text-sm opacity-75 mt-1">
-              {PATIENT_REVIEWS.length
-                ? "What patients have shared about Khetan Dental Care."
-                : "We would love to hear about your visit. Read or leave a review on Google — it helps other patients in Raha find us."}
+              What patients value at Khetan Dental Care — read or share your experience on Google Maps.
             </p>
           </div>
-          <a href={GOOGLE_REVIEW_URL} target="_blank" rel="noopener noreferrer" className="pill !py-1.5 !px-4 !text-xs">
-            Read / leave a Google review ↗
+          <a
+            href={mapUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="pill !py-1.5 !px-4 !text-xs"
+          >
+            Read &amp; Leave a Google Review ↗
           </a>
         </div>
-        {PATIENT_REVIEWS.length > 0 && (
-          <div className="grid sm:grid-cols-3 gap-3.5">
-            {PATIENT_REVIEWS.map((r) => (
-              <figure key={`${r.name}-${r.source}`} className="card p-4 space-y-1.5">
-                {r.rating ? <p aria-label={`${r.rating} out of 5 stars`} className="text-brass-dark text-sm">{"★".repeat(r.rating)}</p> : null}
-                <blockquote className="text-sm opacity-85 leading-relaxed">“{r.text}”</blockquote>
-                <figcaption className="text-xs opacity-70">{r.name} · {r.source}</figcaption>
-              </figure>
-            ))}
-          </div>
-        )}
         <div className="grid sm:grid-cols-3 gap-3.5">
           {CLINIC_HIGHLIGHTS.map((item) => (
             <div key={item.title} className="card p-4 space-y-1.5">
-              <p className="font-display text-xl font-semibold text-brass-dark">{item.title}</p>
+              <p className="font-display text-xl font-semibold text-brass-dark">
+                {item.title}
+              </p>
               <p className="text-sm opacity-80 leading-relaxed">{item.quote}</p>
             </div>
           ))}

@@ -10,9 +10,6 @@ type PhoneInputProps = {
   required?: boolean;
   showFeedback?: boolean;
   className?: string;
-  /** Visible label text; when set the input gets a real <label>. */
-  label?: string;
-  id?: string;
 };
 
 export default function PhoneInput({
@@ -22,12 +19,8 @@ export default function PhoneInput({
   required = true,
   showFeedback = true,
   className = "",
-  label,
-  id,
 }: PhoneInputProps) {
   const hintId = useId();
-  const autoId = useId();
-  const inputId = id ?? autoId;
   const v = validateIndianPhone(value);
 
   const isValid = showFeedback && v.status === "valid";
@@ -41,14 +34,8 @@ export default function PhoneInput({
 
   return (
     <div className={className}>
-      {label && (
-        <label htmlFor={inputId} className="block text-xs font-medium text-ink/80 mb-1">
-          {label}
-        </label>
-      )}
       <div className="relative">
         <input
-          id={inputId}
           type="tel"
           inputMode="tel"
           autoComplete="tel"
