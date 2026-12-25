@@ -10,7 +10,7 @@ import {
   type Row,
   type Slot,
   cancelPatientAppointment,
-  friendlyFirestoreError,
+  patientFriendlyError,
   isPastBooking,
   reschedulePatientAppointment,
   subscribeOpenDates,
@@ -79,7 +79,7 @@ function RecordCard({
       setConfirmCancel(false);
       setActionMsg("Appointment cancelled and slot released.");
     } catch (e) {
-      setActionMsg(friendlyFirestoreError(e, "Could not cancel appointment."));
+      setActionMsg(patientFriendlyError(e, "Could not cancel right now. Please call or WhatsApp the clinic."));
     } finally {
       setActionBusy(false);
     }
@@ -95,7 +95,7 @@ function RecordCard({
       setNewSlot(null);
       setActionMsg(`Rescheduled to ${formatDateTimeIN(newDate, newSlot.time)} (Pending confirmation).`);
     } catch (e) {
-      setActionMsg(friendlyFirestoreError(e, "Could not reschedule appointment."));
+      setActionMsg(patientFriendlyError(e, "Could not reschedule right now. Please call or WhatsApp the clinic."));
     } finally {
       setActionBusy(false);
     }

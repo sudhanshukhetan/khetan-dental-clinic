@@ -426,6 +426,7 @@ function AnatomicalTooth({
       {/* Sculpted Anatomical Crown */}
       <mesh
         geometry={crownGeo}
+        renderOrder={xrayEnamel ? 2 : 0}
         castShadow
         receiveShadow
         onClick={
@@ -468,8 +469,8 @@ function AnatomicalTooth({
           transparent={isTranslucent}
           opacity={effectiveOpacity}
           depthWrite={!isTranslucent || effectiveOpacity > 0.7}
-          emissive={sel && !isolated ? "#B68D40" : hovered ? "#8A6A2F" : "#000000"}
-          emissiveIntensity={sel && !isolated ? 0.42 : hovered ? 0.2 : 0}
+          emissive={sel && !isolated ? "#C98A1B" : hovered ? "#8A6A2F" : "#000000"}
+          emissiveIntensity={sel && !isolated ? 0.85 : hovered ? 0.25 : 0}
         />
       </mesh>
 
@@ -484,6 +485,7 @@ function AnatomicalTooth({
         <mesh
           key={i}
           geometry={rGeo}
+          renderOrder={1}
           castShadow={isolated}
           onClick={
             onPick
@@ -496,33 +498,32 @@ function AnatomicalTooth({
           {...hoverHandlers}
         >
           <meshPhysicalMaterial
-            color="#FFFFFF"
+            color="#FFF8EA"
             vertexColors
             map={tex?.dentinMap ?? null}
             bumpMap={tex?.enamelBump ?? null}
             bumpScale={0.008}
-            roughness={0.52}
-            clearcoat={0.35}
-            clearcoatRoughness={0.35}
-            envMapIntensity={0.8}
-            transparent={effectiveOpacity < 0.99}
-            opacity={
-              issue === "pulp" || xrayEnamel
-                ? 0.28
-                : issue === "missing"
-                  ? 0.1
-                  : Math.max(0.55, effectiveOpacity)
-            }
+            roughness={0.6}
+            clearcoat={0.15}
+            clearcoatRoughness={0.5}
+            envMapIntensity={0.7}
+            transparent={xrayEnamel || issue === "missing"}
+            opacity={xrayEnamel ? 0.92 : issue === "missing" ? 0.1 : 1}
           />
         </mesh>
         ))}
 
-      {/* Clear selection ring at the gumline so the picked tooth is obvious */}
+      {/* Clear selection highlight: brass outline shell + gumline ring */}
       {sel && !isolated && (
-        <mesh position={[0, d.h * 0.32, 0]} rotation={[Math.PI / 2, 0, 0]} scale={[1, d.d / d.w, 1]}>
-          <torusGeometry args={[d.w * 0.66, 0.035, 10, 48]} />
-          <meshStandardMaterial color="#B68D40" emissive="#8C6924" emissiveIntensity={0.55} roughness={0.35} />
-        </mesh>
+        <>
+          <mesh geometry={crownGeo} scale={[1.09, 1.05, 1.09]} renderOrder={4}>
+            <meshBasicMaterial color="#D99A26" transparent opacity={0.28} side={THREE.BackSide} depthWrite={false} />
+          </mesh>
+          <mesh position={[0, d.h * 0.18, 0]} rotation={[Math.PI / 2, 0, 0]} scale={[1, d.d / d.w, 1]} renderOrder={5}>
+            <torusGeometry args={[d.w * 0.72, 0.055, 12, 56]} />
+            <meshStandardMaterial color="#D99A26" emissive="#B97A12" emissiveIntensity={0.9} roughness={0.3} depthTest={false} transparent opacity={0.95} />
+          </mesh>
+        </>
       )}
 
       {/* Healthy internal faint pulp preview when Inspect X-Ray is on with no active issue */}
@@ -539,9 +540,9 @@ function AnatomicalTooth({
 
   if (isolated) {
     // Centered upright close-up view for inspecting individual tooth + roots
-    const offsetY = (d.rl * 0.36 - d.h * 0.42);
+    const offsetY = (d.rl * 0.31 - d.h * 0.42);
     return (
-      <group scale={2.15} position={[0, offsetY * 2.15, 0]}>
+      <group scale={1.8} position={[0, offsetY * 1.8, 0]}>
         {toothBody}
       </group>
     );
@@ -602,9 +603,9 @@ function SculptedGum({
   const dir = up ? 1 : -1;
   const tex = useMemo(() => getDentalTextures(), []);
 
-  const { geo, palateGeo } = useMemo(() => {
+  const { geo, palateGeo, pts } = useMemo(() => {
     const p = order.map(
-      (f) => new THREE.Vector3(LAYOUT[f].x * sc, gumY(f) + dir * 0.44, LAYOUT[f].z * sc)
+      (f) => new THREE.Vector3(LAYOUT[f].x * sc, gumY(f) + dir * 0.5, LAYOUT[f].z * sc)
     );
     const first = p[0].clone();
     const last = p[p.length - 1].clone();
@@ -616,6 +617,7 @@ function SculptedGum({
     return {
       geo: buildSculptedGumGeometry(pts, up),
       palateGeo: buildPalateGeometry(pts, up),
+      pts,
     };
   }, [order, sc, dir, up]);
 
@@ -627,24 +629,43 @@ function SculptedGum({
   return (
     <group>
       {/* Palatal vault / mandibular floor */}
-      <mesh geometry={palateGeo} receiveShadow>
+      <mesh geometry={palateGeo} receiveShadow renderOrder={xray ? 3 : 0}>
         <meshPhysicalMaterial
-          color={up ? "#C4747E" : "#BC6670"}
+          color="#F6E3E0"
           map={tex?.gumMap ?? null}
           bumpMap={tex?.gumBump ?? null}
-          bumpScale={0.02}
-          roughness={0.52}
-          clearcoat={0.35}
-          clearcoatRoughness={0.25}
+          bumpScale={0.035}
+          roughness={0.72}
+          clearcoat={0.08}
+          clearcoatRoughness={0.6}
+          side={THREE.DoubleSide}
           transparent={xray}
-          opacity={xray ? 0.16 : 1}
+          opacity={xray ? 0.07 : 1}
           depthWrite={!xray}
         />
       </mesh>
+      {/* Solid end caps so the arch never looks hollow/open-ended */}
+      {[pts[0], pts[pts.length - 1]].map((pt, i) => (
+        <mesh key={i} position={[pt.x, pt.y, pt.z]} scale={[0.42, 0.62, 0.42]} renderOrder={xray ? 3 : 0}>
+          <sphereGeometry args={[1, 20, 14]} />
+          <meshPhysicalMaterial
+            color="#F6E3E0"
+            map={tex?.gumMap ?? null}
+            bumpMap={tex?.gumBump ?? null}
+            bumpScale={0.035}
+            roughness={0.72}
+            clearcoat={0.08}
+            transparent={xray}
+            opacity={xray ? 0.12 : 1}
+            depthWrite={!xray}
+          />
+        </mesh>
+      ))}
       <mesh
         geometry={geo}
         receiveShadow
         castShadow
+        renderOrder={xray ? 3 : 0}
         onClick={(e) => {
           e.stopPropagation();
           let best = order[0];
@@ -664,18 +685,19 @@ function SculptedGum({
         onPointerOut={() => (document.body.style.cursor = "")}
       >
         <meshPhysicalMaterial
-          color="#C96E78"
+          color="#F6E3E0"
           map={tex?.gumMap ?? null}
           bumpMap={tex?.gumBump ?? null}
-          bumpScale={0.025}
-          roughness={0.5}
-          clearcoat={0.38}
-          clearcoatRoughness={0.42}
-          sheen={0.08}
+          bumpScale={0.045}
+          roughness={0.7}
+          clearcoat={0.1}
+          clearcoatRoughness={0.65}
+          sheen={0.05}
           sheenColor="#F6B8BE"
-          envMapIntensity={0.6}
+          envMapIntensity={0.45}
+          side={THREE.DoubleSide}
           transparent={xray}
-          opacity={xray ? 0.28 : 1}
+          opacity={xray ? 0.13 : 1}
           depthWrite={!xray}
         />
       </mesh>
@@ -981,7 +1003,7 @@ function Scene({
                 sel={sel === f}
                 dimmed={sel !== null && sel !== f && !!issue && DEEP_ISSUES.has(issue)}
                 issue={issue}
-                xrayEnamel={sel === f && xray}
+                xrayEnamel={effectiveXray}
                 onPick={onPick}
               />
             ))}
@@ -999,7 +1021,7 @@ function Scene({
                     sel={sel === f}
                     dimmed={sel !== null && sel !== f && !!issue && DEEP_ISSUES.has(issue)}
                     issue={issue}
-                    xrayEnamel={sel === f && xray}
+                    xrayEnamel={effectiveXray}
                     onPick={onPick}
                   />
                 ))}
@@ -1036,7 +1058,7 @@ function Scene({
         zoomSpeed={0.9}
         autoRotate={autoRotate && !cameraGoal}
         autoRotateSpeed={1.4}
-        minDistance={mode === "inspect" ? 5.5 : 5}
+        minDistance={mode === "inspect" ? 7.5 : 5}
         maxDistance={24}
         onStart={clearGoal}
       />
@@ -1209,21 +1231,21 @@ export default function JawViewer() {
     const tooth = toothWorldPos(f);
     // Frame tooth + neighbours + gum: aim part-way toward the arch centre
     // and stay farther back so the model is never cropped.
-    const target = tooth.clone().lerp(new THREE.Vector3(0, tooth.y * 0.55, 0.1), 0.38);
+    const target = tooth.clone().lerp(new THREE.Vector3(0, tooth.y * 0.55, 0.1), 0.22);
     const outward = new THREE.Vector3(tooth.x, 0, tooth.z + 1.8).normalize();
     if (outward.lengthSq() < 0.01) outward.set(0, 0, 1);
     const pos = target
       .clone()
-      .addScaledVector(outward, 9.4)
-      .add(new THREE.Vector3(0, f < 30 ? -1.4 : 1.7, 0));
+      .addScaledVector(outward, 11.6)
+      .add(new THREE.Vector3(0, f < 30 ? -1.1 : 1.3, 0));
     setCameraGoal({ pos, target });
   };
 
   const resetView = (targetMode = mode) => {
     if (targetMode === "inspect") {
       setCameraGoal({
-        pos: new THREE.Vector3(0, 1.1, 12.2),
-        target: new THREE.Vector3(0, 0, 0),
+        pos: new THREE.Vector3(0, 0.8, 13.8),
+        target: new THREE.Vector3(0, -0.1, 0),
       });
     } else if (archView === "upper") {
       setCameraGoal({ pos: new THREE.Vector3(0, -8.6, 7.4), target: new THREE.Vector3(0, 1.1, 0) });
@@ -1268,10 +1290,10 @@ export default function JawViewer() {
   ];
 
   const inspectPresets: { label: string; pos: [number, number, number] }[] = [
-    { label: "Front", pos: [0, 1.0, 12.2] },
-    { label: "Crown", pos: [0, 11.4, 3.2] },
-    { label: "Side", pos: [11.6, 0.6, 2.0] },
-    { label: "Roots", pos: [0, -8.2, 8.6] },
+    { label: "Front", pos: [0, 0.8, 13.8] },
+    { label: "Crown", pos: [0, 12.6, 4.2] },
+    { label: "Side", pos: [13.2, 0.6, 2.4] },
+    { label: "Roots", pos: [0, -9.4, 9.8] },
   ];
 
   const ty = sel ? TYPE[sel % 10] : null;
@@ -1325,7 +1347,7 @@ export default function JawViewer() {
                         inspectStyle === k ? "bg-ink text-white" : "text-ink/80 hover:text-ink"
                       }`}
                       aria-pressed={inspectStyle === k}
-                      onClick={() => setInspectStyle(k)}
+                      onClick={() => { setInspectStyle(k); resetView("inspect"); }}
                     >
                       {lbl}
                     </button>

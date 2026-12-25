@@ -123,11 +123,11 @@ export default function AnatomyCutaway({
 
   const isMolar = k >= 6;
   const isPremolar = k === 4 || k === 5;
-  const crownW = isMolar ? 1.12 : isPremolar ? 0.88 : 0.72;
-  const crownH = isMolar ? 1.02 : isPremolar ? 1.05 : 1.18;
+  const crownW = isMolar ? 1.08 : isPremolar ? 0.84 : k === 3 ? 0.7 : 0.66;
+  const crownH = isMolar ? 0.98 : isPremolar ? 1.0 : k === 3 ? 1.06 : 1.02;
   const worn = issue === "wear";
   const topH = worn ? crownH * 0.76 : crownH;
-  const rootLen = d.rl * 0.92;
+  const rootLen = d.rl * 0.72;
   const multiRoot = isMolar || (k === 4 && up);
   const rootSpread = multiRoot ? (isMolar ? 0.42 : 0.28) : 0;
 
@@ -137,11 +137,11 @@ export default function AnatomyCutaway({
       // Enamel outer silhouette (right side r >= 0, mirrored smoothly via Lathe + Shape)
       const cuspDip = isMolar || isPremolar ? (worn ? 0.02 : 0.16) : 0;
       const enamelOuter: [number, number][] = [
-        [crownW * 0.76, 0.0],
-        [crownW * 0.96, topH * 0.34],
+        [crownW * 0.84, 0.0],
+        [crownW * 0.97, topH * 0.34],
         [crownW * 1.0, topH * 0.68],
-        [crownW * (isMolar ? 0.86 : isPremolar ? 0.74 : 0.36), topH * 0.96],
-        [crownW * 0.32, topH - cuspDip * 0.75],
+        [crownW * (isMolar ? 0.88 : isPremolar ? 0.78 : 0.72), topH * 0.97],
+        [crownW * 0.4, topH - cuspDip * 0.75],
         [0.01, topH - cuspDip],
       ];
 
@@ -159,17 +159,17 @@ export default function AnatomyCutaway({
 
       // Full symmetric 2D cutaway shapes for crisp cross-section faces on z = 0
       const enamelFacePts: [number, number][] = [
-        [-crownW * 0.76, 0],
-        [-crownW * 0.96, topH * 0.34],
+        [-crownW * 0.84, 0],
+        [-crownW * 0.97, topH * 0.34],
         [-crownW * 1.0, topH * 0.68],
-        [-crownW * (isMolar ? 0.86 : isPremolar ? 0.74 : 0.36), topH * 0.96],
-        [-crownW * 0.32, topH - cuspDip * 0.75],
+        [-crownW * (isMolar ? 0.88 : isPremolar ? 0.78 : 0.72), topH * 0.97],
+        [-crownW * 0.4, topH - cuspDip * 0.75],
         [0, topH - cuspDip],
-        [crownW * 0.32, topH - cuspDip * 0.75],
-        [crownW * (isMolar ? 0.86 : isPremolar ? 0.74 : 0.36), topH * 0.96],
+        [crownW * 0.4, topH - cuspDip * 0.75],
+        [crownW * (isMolar ? 0.88 : isPremolar ? 0.78 : 0.72), topH * 0.97],
         [crownW * 1.0, topH * 0.68],
-        [crownW * 0.96, topH * 0.34],
-        [crownW * 0.76, 0],
+        [crownW * 0.97, topH * 0.34],
+        [crownW * 0.84, 0],
         [crownW * 0.72, 0.02],
         [crownW * 0.78, topH * 0.4],
         [crownW * 0.54, topH * 0.72],
@@ -404,16 +404,16 @@ export default function AnatomyCutaway({
   ]);
 
   const pins: LayerInfo[] = [
-    { id: "enamel", label: "Enamel", anchor: [crownW * 0.9, topH * 0.8, 0.02], pos: [crownW * 1.62, topH * 1.0, 0.08], desc: LAYER_INFO.enamel.desc, color: "#FAF7F0" },
-    { id: "dentin", label: "Dentin", anchor: [-crownW * 0.52, topH * 0.46, 0.02], pos: [-crownW * 1.58, topH * 0.66, 0.08], desc: LAYER_INFO.dentin.desc, color: "#DFBF75" },
-    { id: "pulp", label: "Pulp", anchor: [0, topH * 0.26, 0.03], pos: [crownW * 1.58, topH * 0.3, 0.1], desc: LAYER_INFO.pulp.desc, color: "#C84B55" },
-    { id: "vessels", label: "Nerves & Vessels", anchor: [0, -rootLen * 0.55, 0.03], pos: [-crownW * 1.62, -rootLen * 0.52, 0.1], desc: LAYER_INFO.vessels.desc, color: "#EAB308" },
-    { id: "cementum", label: "Cementum", anchor: [crownW * 0.5, -rootLen * 0.36, 0.02], pos: [crownW * 1.58, -rootLen * 0.3, 0.08], desc: LAYER_INFO.cementum.desc, color: "#E5D3AC" },
+    { id: "enamel", label: "Enamel", anchor: [crownW * 0.9, topH * 0.8, 0.02], pos: [crownW * 1.34, topH * 0.92, 0.08], desc: LAYER_INFO.enamel.desc, color: "#FAF7F0" },
+    { id: "dentin", label: "Dentin", anchor: [-crownW * 0.52, topH * 0.46, 0.02], pos: [-crownW * 1.32, topH * 0.66, 0.08], desc: LAYER_INFO.dentin.desc, color: "#DFBF75" },
+    { id: "pulp", label: "Pulp", anchor: [0, topH * 0.26, 0.03], pos: [crownW * 1.32, topH * 0.3, 0.1], desc: LAYER_INFO.pulp.desc, color: "#C84B55" },
+    { id: "vessels", label: "Nerves & Vessels", anchor: [0, -rootLen * 0.55, 0.03], pos: [-crownW * 1.34, -rootLen * 0.52, 0.1], desc: LAYER_INFO.vessels.desc, color: "#EAB308" },
+    { id: "cementum", label: "Cementum", anchor: [crownW * 0.5, -rootLen * 0.36, 0.02], pos: [crownW * 1.32, -rootLen * 0.3, 0.08], desc: LAYER_INFO.cementum.desc, color: "#E5D3AC" },
     ...(showSocket
       ? [
-          { id: "gingiva", label: "Gingiva (Gum)", anchor: [-crownW * 1.02, 0.04, 0.02] as [number, number, number], pos: [-crownW * 1.72, 0.2, 0.08] as [number, number, number], desc: LAYER_INFO.gingiva.desc, color: "#C96E78" },
-          { id: "bone", label: "Alveolar Bone", anchor: [crownW * 1.32, -rootLen * 0.7, 0.02] as [number, number, number], pos: [crownW * 1.86, -rootLen * 0.74, 0.08] as [number, number, number], desc: LAYER_INFO.bone.desc, color: "#EADCC3" },
-          { id: "apex", label: "Apical Foramen", anchor: [0, -rootLen - 0.02, 0.03] as [number, number, number], pos: [-crownW * 1.25, -rootLen - 0.3, 0.1] as [number, number, number], desc: LAYER_INFO.apex.desc, color: "#D62828" },
+          { id: "gingiva", label: "Gingiva (Gum)", anchor: [-crownW * 1.02, 0.04, 0.02] as [number, number, number], pos: [-crownW * 1.38, 0.2, 0.08] as [number, number, number], desc: LAYER_INFO.gingiva.desc, color: "#C96E78" },
+          { id: "bone", label: "Alveolar Bone", anchor: [crownW * 1.32, -rootLen * 0.7, 0.02] as [number, number, number], pos: [crownW * 1.42, -rootLen * 0.74, 0.08] as [number, number, number], desc: LAYER_INFO.bone.desc, color: "#EADCC3" },
+          { id: "apex", label: "Apical Foramen", anchor: [0, -rootLen - 0.02, 0.03] as [number, number, number], pos: [-crownW * 1.15, -rootLen - 0.18, 0.1] as [number, number, number], desc: LAYER_INFO.apex.desc, color: "#D62828" },
         ]
       : []),
   ];
@@ -424,8 +424,8 @@ export default function AnatomyCutaway({
   const ghost = issue === "missing";
   return (
     <group
-      scale={1.72}
-      position={[0, 0.52, 0]}
+      scale={1.42}
+      position={[0, 0.38, 0]}
       rotation={[
         issue === "impact" ? 0.42 : 0,
         issue === "crowd" ? 0.55 : 0,
@@ -434,7 +434,7 @@ export default function AnatomyCutaway({
     >
       {/* 1. Alveolar Bone Socket (Optional) */}
       {showSocket && (
-        <group position={[0, -explode * 0.22, -explode * 0.65]}>
+        <group position={[0, -explode * 0.45, -explode * 1.5]}>
           <mesh geometry={boneGeo} receiveShadow>
             <meshStandardMaterial
               color="#EADCC3"
@@ -461,19 +461,19 @@ export default function AnatomyCutaway({
           {/* Gingiva (Gum) collar */}
           <mesh geometry={gumGeo}>
             <meshPhysicalMaterial
-              color={gumInflamed ? "#B02A30" : "#C96E78"}
+              color={gumInflamed ? "#C4555E" : "#F6E3E0"}
               map={tex?.gumMap ?? null}
               bumpMap={tex?.gumBump ?? null}
               bumpScale={0.028}
-              roughness={gumInflamed ? 0.36 : 0.5}
-              clearcoat={0.4}
+              roughness={gumInflamed ? 0.5 : 0.7}
+              clearcoat={0.1}
               clearcoatRoughness={0.22}
               side={THREE.DoubleSide}
             />
           </mesh>
           <mesh geometry={gumCutGeo} position={[0, 0, 0.004]}>
             <meshStandardMaterial
-              color={gumInflamed ? "#A32429" : "#BE5F6B"}
+              color={gumInflamed ? "#A32429" : "#C98A90"}
               roughness={0.5}
             />
           </mesh>
@@ -481,10 +481,10 @@ export default function AnatomyCutaway({
       )}
 
       {/* 2. Cementum / Root outer wall + Dentin Core */}
-      <group>
+      <group position={[0, -explode * 0.12, -explode * 0.45]}>
       <mesh geometry={dentinGeo} castShadow>
         <meshPhysicalMaterial
-          color="#E8CE96"
+          color="#F2E4C4"
           map={tex?.dentinMap ?? null}
           bumpMap={tex?.boneBump ?? null}
           bumpScale={0.01}
@@ -521,7 +521,7 @@ export default function AnatomyCutaway({
       )}
 
       {/* 3. Enamel Outer Crown + Glossy Cut Edge */}
-      <group position={[0, explode * 0.16, explode * 0.75]}>
+      <group position={[0, explode * 0.42, explode * 1.7]}>
       <mesh geometry={enamelGeo} castShadow>
         <meshPhysicalMaterial
           color={issue === "disc" ? "#FFFFFF" : "#FFFDF8"}
@@ -563,7 +563,7 @@ export default function AnatomyCutaway({
       </group>
 
       {/* 4. Pulp Cavity (Natural Deep Crimson Interior) */}
-      <group position={[0, explode * 0.05, explode * 0.38]}>
+      <group position={[0, explode * 0.18, explode * 0.9]}>
       <mesh geometry={pulpCutGeo} position={[0, 0, 0.011]}>
         <meshPhysicalMaterial
           color={pulpInflamed ? "#B91C1C" : "#8E2A36"}

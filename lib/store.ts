@@ -126,6 +126,19 @@ function withTimeout<T>(promise: Promise<T>, label: string): Promise<T> {
   });
 }
 
+export const SLOTS_LOAD_ERROR =
+  "Online slots couldn't load right now. Please call or WhatsApp the clinic to book.";
+
+/** Patient-facing error: never leaks Firestore/rules/config jargon. */
+export function patientFriendlyError(err: any, fallback: string): string {
+  if (err?.message === "full") return "That slot just filled up — pick another.";
+  if (err?.message === "slot_taken") return "That slot is already booked. Please pick another slot.";
+  if (err?.message === "invalid_phone") return "Please enter a valid 10-digit mobile number.";
+  if (typeof err?.message === "string" && err.message.includes("already passed"))
+    return "That slot time has already passed — please pick a later slot.";
+  return fallback;
+}
+
 export function friendlyFirestoreError(err: any, fallback = "Operation failed."): string {
   const code = err?.code || "";
   if (code === "permission-denied") {
@@ -306,7 +319,7 @@ export function subscribeOpenSlotsForDate(
       ref,
       (snap) => present(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Slot, "id">) }))),
       (err) => {
-        onError?.(friendlyFirestoreError(err, "Could not load available slots."));
+        onError?.(patientFriendlyError(err, SLOTS_LOAD_ERROR));
       }
     );
   }
@@ -689,7 +702,7 @@ export function subscribeRecordById(
         cb(snap.exists() ? { id: snap.id, ...snap.data() } : null);
       },
       (err) => {
-        onError?.(friendlyFirestoreError(err, "Could not load status."));
+        onError?.(patientFriendlyError(err, "We couldn't load your status right now. Please call or WhatsApp the clinic."));
       }
     );
   }
@@ -788,7 +801,7 @@ export function subscribeRecordsByPhone(
         appts = s.docs.map((d) => ({ id: d.id, ...d.data() }));
         push();
       },
-      (err) => onError?.(friendlyFirestoreError(err, "Could not look up appointments."))
+      (err) => onError?.(patientFriendlyError(err, "We couldn't look up appointments right now. Please call or WhatsApp the clinic."))
     );
     const u2 = onSnapshot(
       query(collection(db, "queries"), where("phone", "==", normalized), limit(15)),
@@ -796,7 +809,7 @@ export function subscribeRecordsByPhone(
         queries = s.docs.map((d) => ({ id: d.id, ...d.data() }));
         push();
       },
-      (err) => onError?.(friendlyFirestoreError(err, "Could not look up queries."))
+      (err) => onError?.(patientFriendlyError(err, "We couldn't look up questions right now. Please call or WhatsApp the clinic."))
     );
     return () => {
       u1();

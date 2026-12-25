@@ -13,7 +13,7 @@ import PatientInbox from "@/components/PatientInbox";
 import {
   type Slot,
   bookAppointment,
-  friendlyFirestoreError,
+  patientFriendlyError,
   submitQuery,
   subscribeCollection,
   subscribeRecordById,
@@ -554,9 +554,9 @@ function Booking({
       }));
     } catch (err: any) {
       setMsg(
-        friendlyFirestoreError(
+        patientFriendlyError(
           err,
-          "Booking failed. Please try again or call us."
+          "Online booking couldn't go through right now. Please call or WhatsApp the clinic to book."
         )
       );
     } finally {
@@ -669,8 +669,20 @@ function Booking({
           </p>
           <div className="grid grid-cols-2 sm:flex sm:flex-wrap gap-2">
             {slotsErr && (
-              <span className="col-span-2 text-xs text-red-700 bg-red-50 border border-red-200 rounded-xl px-3 py-1.5">
-                {slotsErr}
+              <span className="col-span-2 text-sm text-red-800 bg-red-50 border border-red-200 rounded-xl px-3.5 py-3" role="alert">
+                <span className="block">{slotsErr}</span>
+                <span className="mt-2.5 flex flex-wrap gap-2">
+                  <a href="tel:+919387601866" className="pill !py-1.5 !px-3.5 !text-xs !bg-brass !text-white">
+                    Call +91 93876 01866
+                  </a>
+                  <a
+                    href={waUrl("Hello Khetan Dental Care, online slots are not loading. Please help me book an appointment.")}
+                    target="_blank" rel="noopener noreferrer"
+                    className="pill !py-1.5 !px-3.5 !text-xs"
+                  >
+                    WhatsApp the clinic
+                  </a>
+                </span>
               </span>
             )}
             {f.date && slotsLoading && !slotsErr && (
@@ -853,15 +865,15 @@ function Ask({ user }: { user: User | null }) {
       setM(
         IS_FIREBASE_CONFIGURED
           ? `Sent live to the Doctor Portal (ID ${qid}). Check replies anytime on the Status page with your ID and phone number.`
-          : `Saved in this browser only (ID ${qid}) — Firebase is not configured, so the doctor will not see it here yet. Please also WhatsApp or call the clinic.`
+          : `Saved on this device only (ID ${qid}) — the doctor will not see it here yet. Please also WhatsApp or call the clinic.`
       );
       setQ({ name: "", phone: "", question: "" });
     } catch (err: any) {
       setPending(null);
       setM(
-        friendlyFirestoreError(
+        patientFriendlyError(
           err,
-          "Could not send. Please check your details or call us."
+          "Your question couldn't be sent right now. Please call or WhatsApp the clinic."
         )
       );
     } finally {
