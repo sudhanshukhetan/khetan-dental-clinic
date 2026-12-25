@@ -1,13 +1,11 @@
 import type { MetadataRoute } from "next";
-
-/* Domain already present in base code (app/page.tsx status link). */
-const SITE_URL = "https://khetan-dental-care.vercel.app";
+import { SITE_URL } from "@/lib/seo";
 
 export default function sitemap(): MetadataRoute.Sitemap {
-  const paths = ["", "/teeth", "/xray"];
-  return paths.map((p) => ({
-    url: `${SITE_URL}${p}`,
-    changeFrequency: p === "" ? "weekly" : "monthly",
-    priority: p === "" ? 1 : 0.7,
-  }));
+  const lastModified = new Date("2026-12-25");
+  return [
+    { url: `${SITE_URL}/`, lastModified, changeFrequency: "weekly", priority: 1 },
+    { url: `${SITE_URL}/teeth`, lastModified, changeFrequency: "monthly", priority: 0.8 },
+    { url: `${SITE_URL}/xray`, lastModified, changeFrequency: "monthly", priority: 0.8 },
+  ];
 }

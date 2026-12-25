@@ -1,7 +1,5 @@
 import type { MetadataRoute } from "next";
-
-/* Domain already present in base code (app/page.tsx status link). */
-const SITE_URL = "https://khetan-dental-care.vercel.app";
+import { SITE_URL } from "@/lib/seo";
 
 export default function robots(): MetadataRoute.Robots {
   return {
@@ -11,5 +9,6 @@ export default function robots(): MetadataRoute.Robots {
       disallow: ["/admin", "/status", "/api/"],
     },
     sitemap: `${SITE_URL}/sitemap.xml`,
+    host: SITE_URL,
   };
 }

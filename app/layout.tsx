@@ -1,66 +1,82 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
-
-/* Domain already present in base code (app/page.tsx status link).
-   Used for metadataBase / structured data only — no visible text. */
-const SITE_URL = "https://khetan-dental-care.vercel.app";
+import { SITE_URL, CLINIC_NAME, siteJsonLdGraph } from "@/lib/seo";
 
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   maximumScale: 5,
+  themeColor: "#FAF7F2",
 };
+
+const title =
+  "Khetan Dental Care, Raha | Dentist in Nagaon, Assam — Dr. Prachi Khetan, BDS";
+const description =
+  "Khetan Dental Care, Raha — dental clinic at Raha New Chariali, Near Assam Gramin Vikas Bank, Nagaon, Assam 782103. Dr. Prachi Khetan, BDS. Root canal, fillings, cleaning, implants, wisdom tooth surgery & whitening. Open all days 10 AM–7 PM. Call/WhatsApp +91 93876 01866 to book.";
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
   title: {
-    default: "Khetan Dental Care — Dr. Prachi Khetan, BDS | Raha New Chariali, Nagaon",
+    default: title,
     template: "%s | Khetan Dental Care, Raha",
   },
-  description:
-    "Khetan Dental Care at Raha New Chariali, Near Assam Gramin Vikas Bank, Raha, Nagaon, Assam 782103. Led by Dr. Prachi Khetan, BDS. Open all days, 10:00 AM – 7:00 PM.",
+  description,
+  keywords: [
+    "Khetan Dental Care",
+    "Khetan Dental Care Raha",
+    "dentist in Raha",
+    "dental clinic Raha Nagaon",
+    "dentist Nagaon Assam",
+    "Dr Prachi Khetan",
+    "root canal Raha",
+    "dental clinic near Assam Gramin Vikas Bank Raha",
+  ],
+  applicationName: CLINIC_NAME,
+  authors: [{ name: "Dr. Prachi Khetan" }],
+  creator: CLINIC_NAME,
+  publisher: CLINIC_NAME,
+  category: "Dental clinic",
+  alternates: { canonical: "/" },
+  manifest: "/manifest.webmanifest",
+  icons: { icon: "/icon.svg", apple: "/icon.svg" },
   openGraph: {
     type: "website",
-    siteName: "Khetan Dental Care",
-    title: "Khetan Dental Care — Dr. Prachi Khetan, BDS | Raha, Nagaon",
-    description:
-      "Dental clinic at Raha New Chariali, Near Assam Gramin Vikas Bank, Raha, Nagaon, Assam 782103. Open all days, 10:00 AM – 7:00 PM.",
-    url: SITE_URL,
+    siteName: CLINIC_NAME,
+    title,
+    description,
+    url: "/",
     locale: "en_IN",
-    images: [{ url: "/dr-prachi.jpg", alt: "Dr. Prachi Khetan, BDS" }],
+    images: [
+      {
+        url: "/opengraph-image",
+        width: 1200,
+        height: 630,
+        alt: "Khetan Dental Care, Raha, Nagaon, Assam — Dr. Prachi Khetan, BDS",
+      },
+    ],
   },
   twitter: {
-    card: "summary",
-    title: "Khetan Dental Care — Dr. Prachi Khetan, BDS | Raha, Nagaon",
-    description: "Open all days, 10:00 AM – 7:00 PM at Raha New Chariali, Nagaon, Assam 782103.",
+    card: "summary_large_image",
+    title,
+    description,
+    images: ["/opengraph-image"],
   },
-  robots: { index: true, follow: true },
-};
-
-/* Dentist structured data — facts already published in the base site only
-   (no ratings, reviews, prices, geo or map link). */
-const jsonLd = {
-  "@context": "https://schema.org",
-  "@type": "Dentist",
-  name: "Khetan Dental Care",
-  url: SITE_URL,
-  telephone: "+91-93876-01866",
-  email: "dr.prachikhetan.bds18@gmail.com",
-  address: {
-    "@type": "PostalAddress",
-    streetAddress: "Raha New Chariali, Near Assam Gramin Vikas Bank",
-    addressLocality: "Raha",
-    addressRegion: "Assam",
-    postalCode: "782103",
-    addressCountry: "IN",
+  robots: {
+    index: true,
+    follow: true,
+    googleBot: {
+      index: true,
+      follow: true,
+      "max-image-preview": "large",
+      "max-snippet": -1,
+      "max-video-preview": -1,
+    },
   },
-  openingHoursSpecification: {
-    "@type": "OpeningHoursSpecification",
-    dayOfWeek: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"],
-    opens: "10:00",
-    closes: "19:00",
-  },
-  founder: { "@type": "Person", name: "Dr. Prachi Khetan", jobTitle: "Dental Surgeon (BDS)" },
+  // Set GOOGLE_SITE_VERIFICATION in Vercel env to verify Search Console
+  // without a code change (value from Search Console > HTML tag method).
+  ...(process.env.GOOGLE_SITE_VERIFICATION
+    ? { verification: { google: process.env.GOOGLE_SITE_VERIFICATION } }
+    : {}),
 };
 
 export default function RootLayout({
@@ -69,17 +85,19 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="en" className="scroll-smooth">
+    <html lang="en-IN" className="scroll-smooth">
       <head>
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
+        <link rel="dns-prefetch" href="https://wa.me" />
+        <link rel="dns-prefetch" href="https://www.google.com" />
         <link
           href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=Inter:wght@400;500;600&display=swap"
           rel="stylesheet"
         />
         <script
           type="application/ld+json"
-          dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(siteJsonLdGraph) }}
         />
       </head>
       <body className="bg-cream text-ink font-sans antialiased min-h-screen overflow-x-hidden">

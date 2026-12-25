@@ -191,10 +191,16 @@ export default function Home() {
           Raha New Chariali · Nagaon, Assam 782103
         </p>
         <h1 className="font-display text-4xl sm:text-6xl font-semibold mt-3 tracking-tight">
-          Khetan Dental Care
+          Khetan Dental Care, Raha
         </h1>
         <p className="mt-3 text-sm sm:text-base opacity-80">
           Led by Dr. Prachi Khetan, BDS · Near Assam Gramin Vikas Bank, Raha New Chariali
+        </p>
+        <p className="mt-3 text-sm sm:text-base opacity-80 max-w-2xl mx-auto leading-relaxed">
+          Khetan Dental Care is a dental clinic in Raha, Nagaon, Assam offering
+          root canal treatment, tooth-coloured fillings, scaling &amp; polishing,
+          dental implants, wisdom tooth surgery, crowns, bridges and teeth
+          whitening — book online or call the clinic.
         </p>
         <p className="mt-2 inline-flex items-center gap-1.5 rounded-full border border-brass/35 bg-white/80 px-3.5 py-1 text-xs font-medium text-ink">
           <span className="size-1.5 rounded-full bg-emerald-600" aria-hidden />
@@ -304,7 +310,7 @@ export default function Home() {
           {!imgMissing ? (
             <img
               src="/dr-prachi.jpg"
-              alt="Dr. Prachi Khetan"
+              alt="Dr. Prachi Khetan, BDS — dentist at Khetan Dental Care, Raha, Nagaon, Assam" width={320} height={320} loading="lazy" decoding="async"
               className="size-full object-cover"
               onError={() => setImgMissing(true)}
             />
@@ -362,6 +368,15 @@ export default function Home() {
       <footer className="mt-16 text-center text-xs text-ink/70 space-y-1">
         <p>
           © Khetan Dental Care · Raha New Chariali, Near Assam Gramin Vikas Bank, Raha, Nagaon, Assam 782103 · Open all days, 10:00 AM – 7:00 PM
+        </p>
+        <p>
+          <a href="tel:+919387601866" className="underline hover:opacity-100">Call +91 93876 01866</a>
+          {" · "}
+          <a href={waUrl()} target="_blank" rel="noopener noreferrer" className="underline hover:opacity-100">WhatsApp Khetan Dental Care</a>
+          {" · "}
+          <Link href="/teeth" className="underline hover:opacity-100">3D Teeth Guide</Link>
+          {" · "}
+          <Link href="/xray" className="underline hover:opacity-100">AI Dental X-Ray Checker</Link>
         </p>
         <p>
           <a
@@ -929,8 +944,18 @@ const FAQS: [string, string][] = [
 ];
 
 function Faqs() {
+  const faqJsonLd = {
+    "@context": "https://schema.org",
+    "@type": "FAQPage",
+    mainEntity: FAQS.map(([q, a]) => ({
+      "@type": "Question",
+      name: q,
+      acceptedAnswer: { "@type": "Answer", text: a },
+    })),
+  };
   return (
     <section id="faqs" className="space-y-4">
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(faqJsonLd) }} />
       <h2 className="font-display text-3xl font-semibold">FAQs &amp; emergencies</h2>
       <div className="grid gap-2.5">
         {FAQS.map(([q, a]) => (
